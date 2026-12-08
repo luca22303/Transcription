@@ -29,6 +29,7 @@ from .audio import SAMPLE_RATE, FileSource, MicrophoneSource, decode_audio
 from .output import (TranscriptWriter, WavRecorder, fmt_clock, new_session_dir,
                      read_transcript, rewrite_transcript)
 from .segmenter import Chunk, Segmenter
+from .textfix import Corrections, fix_text
 from .transcriber import Segment, Transcriber
 
 Listener = Callable[[str, dict], None]
@@ -108,6 +109,9 @@ class Engine:
         self.output_dir = Path(output_dir).expanduser()
         self.output_dir.mkdir(parents=True, exist_ok=True)
         self._model_args = dict(model=model, language=language, backend=backend, beam_size=beam_size)
+        # German legal notation (§ 823 Abs. 1 BGB) only makes sense for German.
+        self.legal_format = (language or "de").lower() in ("de", "auto")
+        self.corrections = Corrections(self.output_dir / ".korrekturen.json")
         self._listeners: List[Listener] = []
         self._transcriber: Optional[Transcriber] = None
         self._model_ready = threading.Event()
@@ -121,6 +125,8 @@ class Engine:
         self._pause_req = threading.Event()
         self._resumed = threading.Event()
         self.paragraphs: List[dict] = []
+        self._writer: Optional[TranscriptWriter] = None  # transcript being written right now
+        self._final_ids: Dict[str, List[int]] = {}  # paragraph ids of finished jobs
         self.state: Dict = {
             "mode": "idle",  # idle | recording | paused | finishing | file
             "model": "loading",  # loading | ready | error
@@ -210,14 +216,30 @@ class Engine:
         info.update(fields)
         path.write_text(json.dumps(info, ensure_ascii=False, indent=2), "utf-8")
 
+    def _fix(self, text: str) -> str:
+        return fix_text(text, self.corrections, legal=self.legal_format)
+
     def _publish(self, writer: TranscriptWriter, segments: List[Segment]):
+        segments = [Segment(s.start, s.end, t) for s in segments if (t := self._fix(s.text))]
         if not segments:
             return
-        writer.add_paragraph(segments)
-        item = {"time": fmt_clock(segments[0].start), "text": " ".join(s.text for s in segments)}
         with self._lock:
+            item = writer.add_paragraph(segments)
+            if item is None:
+                return
             self.paragraphs.append(item)
         self._emit("paragraph", item)
+
+    def _attach_writer(self, writer: TranscriptWriter):
+        with self._lock:
+            self._writer = writer
+
+    def _close_writer(self, session: Path, writer: TranscriptWriter):
+        with self._lock:
+            writer.close()
+            self._final_ids[session.name] = writer.ids()
+            if self._writer is writer:
+                self._writer = None
 
     def start_live(
         self,
@@ -295,6 +317,7 @@ class Engine:
     def _live_job(self, session: Path, title: str, prompt: str, src, save_audio: bool,
                   eco: bool = False):
         writer = TranscriptWriter(session, title)
+        self._attach_writer(writer)
         recorder = WavRecorder(session / "aufnahme.wav") if save_audio else None
         segmenter = Segmenter(**(ECO_CHUNKS if eco else LIVE_CHUNKS))
         # Fewer UI updates in power-saving mode (each one makes the window redraw).
@@ -421,7 +444,7 @@ class Engine:
 
         if recorder:
             recorder.close()
-        writer.close()
+        self._close_writer(session, writer)
         speed = stats["audio"] / stats["compute"] if stats["compute"] else 0
         self._finish_info(session, duration=round(duration, 1),
                           model=self._transcriber.description if self._transcriber else "")
@@ -455,6 +478,7 @@ class Engine:
 
     def _file_job(self, session: Path, title: str, prompt: str, path: Path):
         writer = TranscriptWriter(session, title)
+        self._attach_writer(writer)
         duration = 0.0
         failure = ""
         try:
@@ -478,7 +502,7 @@ class Engine:
             failure = f"Datei konnte nicht transkribiert werden: {exc}"
             self._emit("failure", {"message": failure})
         finally:
-            writer.close()
+            self._close_writer(session, writer)
             self._finish_info(session, duration=round(duration, 1),
                               model=self._transcriber.description if self._transcriber else "")
             self._update(mode="idle", progress=1.0, last_session=session.name, warning=failure)
@@ -515,18 +539,114 @@ class Engine:
         info["id"] = session_id
         md = path / "transkript.md"
         paragraphs = read_transcript(md)[1] if md.exists() else []
-        return {"info": info, "paragraphs": paragraphs, "path": str(path)}
+        audio = self.audio_path(session_id)
+        return {"info": info, "paragraphs": paragraphs, "path": str(path),
+                "audio": audio.name if audio else ""}
 
-    def edit_session(self, session_id: str, items: List[dict]) -> Tuple[List[dict], List[int]]:
-        """Save edits (changed/deleted paragraphs) of a finished transcript."""
+    def audio_path(self, session_id: str) -> Optional[Path]:
+        """The recording of a session: aufnahme.wav or the imported file."""
+        path = self.session_path(session_id)
+        if path is None:
+            return None
+        if (path / "aufnahme.wav").exists():
+            return path / "aufnahme.wav"
+        try:
+            source = json.loads((path / "info.json").read_text("utf-8")).get("source", "")
+        except Exception:
+            source = ""
+        candidate = path / Path(str(source)).name if source else None
+        return candidate if candidate and candidate.is_file() else None
+
+    def _check_not_active(self, session_id: str):
+        if self.busy and self.state.get("session") == session_id:
+            raise RuntimeError("Das geht erst, wenn die Aufnahme beendet ist.")
+
+    def rename_session(self, session_id: str, title: str) -> dict:
+        path = self.session_path(session_id)
+        title = " ".join(str(title).split())[:120]
+        if path is None:
+            raise FileNotFoundError(session_id)
+        if not title:
+            raise RuntimeError("Der Name darf nicht leer sein.")
+        with self._lock:
+            self._finish_info(path, title=title)
+            md = path / "transkript.md"
+            if md.exists() and not (self.busy and self.state.get("session") == session_id):
+                lines = md.read_text("utf-8").split("\n")
+                if lines and lines[0].startswith("# "):
+                    lines[0] = "# " + title
+                    tmp = md.with_name(md.name + ".tmp")
+                    tmp.write_text("\n".join(lines), "utf-8")
+                    tmp.replace(md)
+            if self.state.get("session") == session_id:
+                self.state["title"] = title
+        return {"id": session_id, "title": title}
+
+    def delete_session(self, session_id: str) -> str:
+        """Moves a session to the macOS trash (or a hidden folder elsewhere)."""
+        path = self.session_path(session_id)
+        if path is None:
+            raise FileNotFoundError(session_id)
+        with self._lock:
+            self._check_not_active(session_id)
+            if sys.platform == "darwin":
+                try:
+                    from Foundation import NSFileManager, NSURL
+
+                    ok, _url, err = NSFileManager.defaultManager().trashItemAtURL_resultingItemURL_error_(
+                        NSURL.fileURLWithPath_(str(path)), None, None)
+                    if ok:
+                        return "Papierkorb"
+                except Exception:
+                    pass
+            trash = self.output_dir / ".Papierkorb"
+            trash.mkdir(exist_ok=True)
+            target = trash / path.name
+            i = 2
+            while target.exists():
+                target = trash / f"{path.name}_{i}"
+                i += 1
+            shutil.move(str(path), target)
+            return str(trash)
+
+    def apply_fixes(self, session_id: str) -> List[dict]:
+        """Apply § notation and saved corrections to an existing transcript."""
+        data = self.load_session(session_id)
+        if data is None:
+            raise FileNotFoundError(session_id)
+        self._check_not_active(session_id)
+        items = [{"i": i, "text": self._fix(p["text"])} for i, p in enumerate(data["paragraphs"])]
+        return self.edit_session(session_id, items)[0]
+
+    def edit_session(self, session_id: str, items: List[dict], ids: bool = False,
+                     known: int = -1) -> Tuple[List[dict], List[int], bool]:
+        """Save edits (changed/deleted paragraphs) of a transcript.
+
+        While a session is being recorded, paragraphs are referenced by id
+        (`ids=True`); afterwards by their position in the file. Returns the new
+        paragraphs, the new reference of every item and whether those are ids.
+        """
         path = self.session_path(session_id)
         if path is None or not (path / "transkript.md").exists():
             raise FileNotFoundError(session_id)
         with self._lock:
-            if self.busy and self.state.get("session") == session_id:
-                raise RuntimeError("Bearbeiten geht erst, wenn die Aufnahme beendet ist.")
-            paragraphs, index = rewrite_transcript(path, items)
-            if self.state.get("last_session") == session_id or self.state.get("session") == session_id:
+            writer = self._writer if self.state.get("session") == session_id else None
+            if writer is not None:
+                if not ids:
+                    raise RuntimeError("Bitte neu laden: die Aufnahme läuft noch.")
+                paragraphs, index = writer.edit(items, known)
                 self.paragraphs = list(paragraphs)
+                return paragraphs, index, True
+            if ids:  # the recording ended while the app was sending: ids -> positions
+                order = self._final_ids.get(session_id)
+                if order is None:
+                    raise RuntimeError("Bitte neu laden: die Aufnahme wurde gerade beendet.")
+                pos = {pid: k for k, pid in enumerate(order)}
+                items = [dict(it, i=pos.get(it.get("i"), -1)) if isinstance(it, dict) else it
+                         for it in items]
+            paragraphs, index = rewrite_transcript(path, items)
+            self._final_ids.pop(session_id, None)
+            if self.state.get("session") == session_id:
+                self.paragraphs = [dict(p, i=k) for k, p in enumerate(paragraphs)]
         self._finish_info(path, edited=datetime.now().isoformat(timespec="seconds"))
-        return paragraphs, index
+        return paragraphs, index, False

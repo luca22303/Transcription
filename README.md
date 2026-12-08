@@ -7,7 +7,11 @@ lokal auf deinem MacBook. Auf Apple-Silicon-Macs (M1–M4) nutzt sie dafür die 
 - **Live-Text** während der Vorlesung, mit Zeitmarken
 - **Kein Zeitlimit**: läuft so lange, wie du willst
 - **Pause** (z.B. zwischen zwei Vorlesungsblöcken): Mikrofon aus, danach im selben Transkript weiter
-- **Transkript bearbeiten**: Sätze direkt im Text ändern oder löschen, ganze Absätze mit × entfernen
+- **Transkript bearbeiten**, auch schon während der Aufnahme: Sätze direkt im Text ändern oder löschen, Absätze mit × entfernen
+- **Jura-Schreibweise**: „Paragraf 823 Absatz 1 BGB“ wird automatisch zu „§ 823 Abs. 1 BGB“
+- **Suchen & Ersetzen** (⌘F), auf Wunsch als dauerhafte Korrektur für Fachbegriffe
+- **Anhören**: Zeitmarke anklicken, die Aufnahme spielt genau diese Stelle ab
+- **Archiv aufräumen**: Vorlesungen über „⋯“ umbenennen oder löschen (Papierkorb)
 - **Speichern unter…** als Word (.docx), Text, Markdown, Untertitel (.srt) oder Audio (.wav)
 - **Archiv** aller Vorlesungen in der Seitenleiste
 - **Aufnahmen & Videos** (MP3, M4A, MP4, MOV …) per Drag & Drop nachträglich transkribieren
@@ -62,11 +66,33 @@ Zeitmarken zählen die aufgenommene Zeit, passen also weiter zur `aufnahme.wav`.
 
 ### Transkript bearbeiten
 
-Nach **Beenden & speichern** (und bei allen Vorlesungen im Archiv) kannst du direkt in den Text
-klicken und ihn ändern, z.B. einzelne Sätze mitten im Absatz löschen. Mit dem **×** rechts neben
-einem Absatz löschst du ihn ganz (mit „Rückgängig“). Änderungen werden automatisch gespeichert
-und gelten für alle Formate (.docx, .txt, .md, .srt). Die unbearbeitete Fassung bleibt als
-`transkript-original.md` im Ordner der Vorlesung erhalten.
+Sobald ein Absatz erkannt ist, kannst du in den Text klicken und ihn ändern, auch während die
+Aufnahme noch läuft. Einzelne Sätze löschst du einfach mitten im Absatz, mit dem **×** rechts
+neben einem Absatz entfernst du ihn ganz (mit „Rückgängig“). Änderungen werden automatisch
+gespeichert und gelten für alle Formate (.docx, .txt, .md, .srt). Die unbearbeitete Fassung bleibt
+als `transkript-original.md` im Ordner der Vorlesung erhalten.
+
+### Paragraphen & Fachbegriffe
+
+- **§-Schreibweise**: Gesprochene Normen werden automatisch umgewandelt, z.B.
+  „Paragraf 812 Absatz 1 Satz 1 erste Alternative BGB“ → „§ 812 Abs. 1 S. 1 Alt. 1 BGB“,
+  „Paragrafen 823 und 826“ → „§§ 823 und 826“, „Artikel 20 Absatz 3 Grundgesetz“ → „Art. 20 Abs. 3 GG“,
+  „in Verbindung mit“ → „i.V.m.“, „STGB“ → „StGB“.
+- **Suchen & Ersetzen** mit ⌘F oder der Lupe. Mit **„Künftig automatisch korrigieren“** merkt sich
+  die App die Ersetzung (z.B. „Mehr Wert“ → „Mehrwert“) und korrigiert sie in allen künftigen
+  Aufnahmen. Der Begriff wird außerdem bei den Fachbegriffe der Vorlesung ergänzt, damit Whisper ihn
+  gleich richtig erkennt. Die gespeicherten Korrekturen findest du unter „Neue Aufnahme“.
+- Ältere Transkripte: in der Suchleiste **„§ & Korrekturen anwenden“**.
+
+### Anhören
+
+Klick auf eine Zeitmarke spielt die Aufnahme ab dieser Stelle ab, z.B. um ein falsch erkanntes Wort
+zu prüfen. Der Player kann 5 Sekunden zurückspringen und schneller abspielen (bis 2×).
+
+### Archiv
+
+Über **„⋯“** neben einer Vorlesung in der Seitenleiste kannst du sie umbenennen oder löschen.
+Gelöschte Vorlesungen landen im Papierkorb des Macs.
 
 Alle Vorlesungen landen außerdem automatisch in `~/Vorlesungen/`:
 

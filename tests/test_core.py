@@ -276,8 +276,8 @@ def test_edit_transcript_rewrites_all_formats(tmp_path):
     assert header.startswith("# Strafrecht") and again == paragraphs
     assert (tmp_path / "transkript.txt").read_text("utf-8") == "Erster Satz.\n\nMittlerer Absatz.\n\n"
     cues = parse_srt((tmp_path / "transkript.srt").read_text("utf-8"))
-    # Edited paragraph: one cue over its whole time; unchanged one keeps its cue.
-    assert cues == [(1.0, 5.0, "Erster Satz."), (10.0, 12.0, "Mittlerer Absatz.")]
+    # The deleted sentence loses its subtitle, the rest keeps its timing.
+    assert cues == [(1.0, 3.0, "Erster Satz."), (10.0, 12.0, "Mittlerer Absatz.")]
     # The original is kept once.
     assert "Tschüss" in (tmp_path / "transkript-original.md").read_text("utf-8")
 
@@ -360,3 +360,112 @@ def test_pause_releases_microphone_and_continues_same_session(tmp_path):
         seconds = wf.getnframes() / SAMPLE_RATE
     assert 1.6 <= seconds <= 2.8  # ~2 s recorded, the 1 s pause is not in the file
     assert len(list(tmp_path.iterdir())) == 1  # one session, not two
+
+
+def test_edit_while_recording_keeps_new_paragraphs(tmp_path):
+    w = TranscriptWriter(tmp_path, "Strafrecht")
+    a = w.add_paragraph([Segment(1.0, 3.0, "Erster.")])
+    b = w.add_paragraph([Segment(5.0, 7.0, "Mein Nachbar redet.")])
+    c = w.add_paragraph([Segment(9.0, 11.0, "Kam nach dem Abschicken.")])  # app didn't know yet
+    paragraphs, ids = w.edit([{"i": a["i"], "text": "Erster Satz."}], known=b["i"])
+    assert [p["text"] for p in paragraphs] == ["Erster Satz.", "Kam nach dem Abschicken."]
+    assert ids == [a["i"]] and paragraphs[1]["i"] == c["i"]
+    d = w.add_paragraph([Segment(13.0, 15.0, "Danach geht es weiter.")])  # appending still works
+    w.close()
+    md = (tmp_path / "transkript.md").read_text("utf-8")
+    assert md.startswith("# Strafrecht") and "Nachbar" not in md
+    assert md.count("**[") == 3 and "Danach geht es weiter." in md and d["i"] not in (a["i"], c["i"])
+    srt = (tmp_path / "transkript.srt").read_text("utf-8")
+    assert srt.startswith("1\n") and "\n3\n" in srt and "Nachbar" not in srt
+    original = (tmp_path / "transkript-original.md").read_text("utf-8")
+    assert "Nachbar" in original and "Danach geht es weiter." in original
+
+
+# --- text clean-up -----------------------------------------------------------------
+@pytest.mark.parametrize("spoken, written", [
+    ("Paragraf 384 BGB.", "§ 384 BGB."),
+    ("Nach Paragraf 823 Absatz 1 BGB haftet", "Nach § 823 Abs. 1 BGB haftet"),
+    ("Paragraph 812 Absatz 1 Satz 1 erste Alternative BGB", "§ 812 Abs. 1 S. 1 Alt. 1 BGB"),
+    ("Paragrafen 823 und 826 BGB", "§§ 823 und 826 BGB"),
+    ("Paragraf 249 folgende BGB", "§§ 249 ff. BGB"),
+    ("Artikel 2 Absatz 1 in Verbindung mit Artikel 1 Absatz 1 Grundgesetz",
+     "Art. 2 Abs. 1 i.V.m. Art. 1 Abs. 1 GG"),
+    ("Paragraf 242 STGB", "§ 242 StGB"),
+    ("Paragraf 311 b Absatz eins BGB", "§ 311b Abs. 1 BGB"),
+    ("Paragraf 823 Absatz 1 und 2 BGB", "§ 823 Abs. 1 und 2 BGB"),
+    ("Artikel 6 Absatz 1 Buchstabe a DSGVO", "Art. 6 Abs. 1 lit. a DSGVO"),
+    ("Dieser Paragraf ist wichtig.", "Dieser Paragraf ist wichtig."),
+    ("Satz 2 der Theorie", "Satz 2 der Theorie"),
+])
+def test_legal_citations(spoken, written):
+    from lecture_transcriber.textfix import format_legal
+
+    assert format_legal(spoken) == written
+
+
+def test_corrections(tmp_path):
+    from lecture_transcriber.textfix import Corrections
+
+    c = Corrections(tmp_path / ".korrekturen.json")
+    c.add("Eigen Wert", "Eigenwert")
+    c.add("Prof. Müler", "Prof. Müller")
+    assert c.apply("Der eigen  Wert und Prof. Müler, nicht Eigenwerte.") == \
+        "Der Eigenwert und Prof. Müller, nicht Eigenwerte."
+    assert [d["from"] for d in c.remove("eigen wert")] == ["Prof. Müler"]
+
+
+# --- archive actions ---------------------------------------------------------------------
+def test_rename_delete_and_audio_ranges(tmp_path):
+    import http.client
+
+    from lecture_transcriber.engine import Engine
+    from lecture_transcriber.server import AppServer
+
+    engine = Engine(str(tmp_path / "v"))
+    session = engine._new_session("Alt", "live")
+    _write_session(session)
+    rec = WavRecorder(session / "aufnahme.wav")
+    rec.write(speech_like(1.0))
+    rec.close()
+    size = (session / "aufnahme.wav").stat().st_size
+    server = AppServer(engine, port=0)
+    server.start()
+    try:
+        def req(method, path, body=None, headers=None):
+            c = http.client.HTTPConnection("127.0.0.1", server.port, timeout=5)
+            h = {"X-Vorlesung": "1"} if method == "POST" else {}
+            h.update(headers or {})
+            c.request(method, path, body=json.dumps(body) if body is not None else None, headers=h)
+            r = c.getresponse()
+            return r.status, dict(r.getheaders()), r.read()
+
+        status, h, data = req("GET", f"/api/sessions/{session.name}/audio", headers={"Range": "bytes=100-199"})
+        assert status == 206 and len(data) == 100 and h["Content-Range"] == f"bytes 100-199/{size}"
+        assert data == (session / "aufnahme.wav").read_bytes()[100:200]
+        status, h, data = req("GET", f"/api/sessions/{session.name}/audio")
+        assert status == 200 and len(data) == size and h["Accept-Ranges"] == "bytes"
+        assert json.loads(req("GET", f"/api/sessions/{session.name}")[2])["audio"] == "aufnahme.wav"
+
+        assert req("POST", "/api/rename", {"id": session.name, "title": "Schuldrecht AT"})[0] == 200
+        assert engine.list_sessions()[0]["title"] == "Schuldrecht AT"
+        assert (session / "transkript.md").read_text("utf-8").startswith("# Schuldrecht AT\n")
+        assert req("POST", "/api/rename", {"id": session.name, "title": "  "})[0] == 409
+
+        assert req("POST", "/api/delete", {"id": session.name})[0] == 200
+        assert engine.list_sessions() == [] and not session.exists()
+        assert (tmp_path / "v" / ".Papierkorb" / session.name / "transkript.md").exists()
+    finally:
+        server.close()
+
+
+def test_fix_existing_transcript(tmp_path):
+    from lecture_transcriber.engine import Engine
+
+    engine = Engine(str(tmp_path))
+    session = engine._new_session("Jura", "live")
+    w = TranscriptWriter(session, "Jura")
+    w.add_paragraph([Segment(1.0, 3.0, "Nach Paragraf 433 Absatz 2 BGB"), Segment(3.0, 5.0, "zahlt der Käufer.")])
+    w.close()
+    engine.corrections.add("Käufer", "Käufer (K)")
+    paragraphs = engine.apply_fixes(session.name)
+    assert paragraphs[0]["text"] == "Nach § 433 Abs. 2 BGB zahlt der Käufer (K)."

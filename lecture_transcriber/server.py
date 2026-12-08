@@ -8,7 +8,9 @@ Host header is checked, so other websites can't remote-control the app.
 from __future__ import annotations
 
 import json
+import mimetypes
 import queue
+import re
 import subprocess
 import sys
 import threading
@@ -131,6 +133,10 @@ class AppServer:
                     self._devices()
                 elif path == "/api/sessions":
                     self._json(app.engine.list_sessions())
+                elif path == "/api/corrections":
+                    self._json(app.engine.corrections.items())
+                elif path.startswith("/api/sessions/") and path.endswith("/audio"):
+                    self._audio(unquote(path[len("/api/sessions/"):-len("/audio")]))
                 elif path.startswith("/api/sessions/") and path.endswith("/export"):
                     self._download(unquote(path[len("/api/sessions/"):-len("/export")]),
                                    parse_qs(url.query).get("format", ["docx"])[0])
@@ -165,15 +171,35 @@ class AppServer:
                     if url.path == "/api/resume":
                         app.engine.resume()
                         return self._json({"ok": True})
+                    if url.path == "/api/corrections":
+                        return self._json(app.engine.corrections.add(
+                            str(body.get("from", "")), str(body.get("to", ""))))
+                    if url.path == "/api/corrections/delete":
+                        return self._json(app.engine.corrections.remove(str(body.get("from", ""))))
+                    if url.path in ("/api/fix", "/api/rename", "/api/delete"):
+                        sid = str(body.get("id", ""))
+                        try:
+                            if url.path == "/api/fix":
+                                return self._json({"ok": True, "paragraphs": app.engine.apply_fixes(sid)})
+                            if url.path == "/api/rename":
+                                return self._json(app.engine.rename_session(sid, body.get("title", "")))
+                            return self._json({"ok": True, "where": app.engine.delete_session(sid)})
+                        except FileNotFoundError:
+                            return self._error("not found", 404)
                     if url.path == "/api/edit":
                         items = body.get("paragraphs")
                         if not isinstance(items, list):
                             return self._error("paragraphs fehlt")
                         try:
-                            paragraphs, index = app.engine.edit_session(str(body.get("id", "")), items)
+                            try:
+                                known = int(body.get("known", -1))
+                            except (TypeError, ValueError):
+                                known = -1
+                            paragraphs, index, ids = app.engine.edit_session(
+                                str(body.get("id", "")), items, ids=bool(body.get("ids")), known=known)
                         except FileNotFoundError:
                             return self._error("not found", 404)
-                        return self._json({"ok": True, "paragraphs": paragraphs, "index": index})
+                        return self._json({"ok": True, "paragraphs": paragraphs, "index": index, "ids": ids})
                     if url.path == "/api/cancel":
                         app.engine.cancel()
                         return self._json({"ok": True})
@@ -217,6 +243,51 @@ class AppServer:
                                  f"filename*=UTF-8''{quote(name)}")
                 self.end_headers()
                 self.wfile.write(body)
+
+            def _audio(self, session_id: str):
+                """Serve the recording with HTTP range support (needed for seeking)."""
+                path = app.engine.audio_path(session_id)
+                if path is None:
+                    return self._error("not found", 404)
+                size = path.stat().st_size
+                start, end = 0, size - 1
+                m = re.match(r"bytes=(\d*)-(\d*)$", self.headers.get("Range", "").strip())
+                if m and (m.group(1) or m.group(2)):
+                    if m.group(1):
+                        start = int(m.group(1))
+                        end = min(int(m.group(2)), size - 1) if m.group(2) else size - 1
+                    else:  # suffix range: last N bytes
+                        start = max(0, size - int(m.group(2)))
+                    if start > end or start >= size:
+                        self.send_response(416)
+                        self.send_header("Content-Range", f"bytes */{size}")
+                        self.send_header("Content-Length", "0")
+                        self.end_headers()
+                        return
+                    self.send_response(206)
+                    self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+                else:
+                    self.send_response(200)
+                ctype = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+                if path.suffix.lower() == ".m4a":
+                    ctype = "audio/mp4"
+                self.send_header("Content-Type", ctype)
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Content-Length", str(end - start + 1))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                try:
+                    with open(path, "rb") as fh:
+                        fh.seek(start)
+                        remaining = end - start + 1
+                        while remaining > 0:
+                            block = fh.read(min(remaining, 1 << 16))
+                            if not block:
+                                break
+                            self.wfile.write(block)
+                            remaining -= len(block)
+                except (BrokenPipeError, ConnectionResetError):
+                    self.close_connection = True  # player jumped elsewhere
 
             def _save(self, body: dict):
                 fmt = str(body.get("format", "docx"))
