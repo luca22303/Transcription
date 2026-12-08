@@ -305,6 +305,7 @@ class FileSource:
         self.audio = decode_audio(path)
         self.speed = speed
         self._running = False
+        self._pos = 0  # continues where it stopped (pause/resume)
 
     @property
     def name(self) -> str:
@@ -319,12 +320,15 @@ class FileSource:
     def blocks(self) -> Iterator[np.ndarray]:
         block = int(SAMPLE_RATE * BLOCK_SECONDS)
         t0 = time.monotonic()
-        for i in range(0, len(self.audio), block):
+        first = self._pos
+        while self._pos < len(self.audio):
             if not self._running:
                 break
             if self.speed > 0:
-                due = t0 + (i / SAMPLE_RATE) / self.speed
+                due = t0 + ((self._pos - first) / SAMPLE_RATE) / self.speed
                 delay = due - time.monotonic()
                 if delay > 0:
                     time.sleep(delay)
-            yield self.audio[i : i + block]
+            out = self.audio[self._pos : self._pos + block]
+            self._pos += block
+            yield out

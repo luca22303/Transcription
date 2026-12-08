@@ -6,10 +6,11 @@ crashes or the battery runs out in the middle of a lecture.
 
 from __future__ import annotations
 
+import re
 import wave
 from datetime import datetime
 from pathlib import Path
-from typing import Iterable, Optional
+from typing import Iterable, List, Optional, Tuple
 
 import numpy as np
 
@@ -138,3 +139,130 @@ class WavRecorder:
         if self._wav is not None:
             self._wav.close()
             self._wav = None
+
+
+# ---------------------------------------------------------------------------
+# Editing a finished transcript
+# ---------------------------------------------------------------------------
+def _norm(text: str) -> str:
+    return " ".join(str(text).split())
+
+
+def _parse_clock(stamp: str) -> float:
+    try:
+        h, m, s = (int(x) for x in stamp.split(":"))
+        return h * 3600 + m * 60 + s
+    except ValueError:
+        return 0.0
+
+
+def _parse_srt_time(stamp: str) -> float:
+    hms, _, ms = stamp.strip().partition(",")
+    return _parse_clock(hms) + (int(ms) / 1000 if ms.isdigit() else 0.0)
+
+
+def parse_srt(text: str) -> List[Tuple[float, float, str]]:
+    cues = []
+    for block in text.replace("\r\n", "\n").split("\n\n"):
+        lines = [l for l in block.split("\n") if l.strip()]
+        if len(lines) < 2 or "-->" not in lines[1]:
+            continue
+        a, _, b = lines[1].partition("-->")
+        cues.append((_parse_srt_time(a), _parse_srt_time(b), _norm(" ".join(lines[2:]))))
+    return cues
+
+
+def read_transcript(md_path: Path) -> Tuple[str, List[dict]]:
+    """Returns (header, paragraphs) of a transkript.md."""
+    header, paragraphs = [], []
+    for line in Path(md_path).read_text("utf-8").splitlines():
+        if line.startswith("**[") and "]** " in line:
+            stamp, text = line[3:].split("]** ", 1)
+            paragraphs.append({"time": stamp, "text": text})
+        elif not paragraphs:
+            header.append(line)
+    return "\n".join(header).rstrip() + "\n\n", paragraphs
+
+
+def _group_cues(cues, paragraphs) -> Optional[List[list]]:
+    """Assign the subtitle cues to the paragraphs they were written for."""
+    groups, i = [], 0
+    for p in paragraphs:
+        target, acc, group = _norm(p["text"]), "", []
+        while i < len(cues) and len(acc) < len(target):
+            group.append(cues[i])
+            acc = _norm(acc + " " + cues[i][2])
+            i += 1
+        if acc != target:
+            return None
+        groups.append(group)
+    return groups if i == len(cues) else None
+
+
+def _atomic_write(path: Path, text: str):
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, "utf-8")
+    tmp.replace(path)
+
+
+def rewrite_transcript(directory: Path, items: List[dict],
+                       stem: str = "transkript") -> Tuple[List[dict], List[int]]:
+    """Apply edits from the app to a finished transcript.
+
+    `items` is the new list of paragraphs, each `{"i": index in the current
+    file, "time": "hh:mm:ss", "text": new text}`. Paragraphs left out are
+    deleted, empty ones too; an item without a valid index (e.g. a deleted
+    paragraph that was restored) is kept with its own time.
+    The first edit keeps a copy of the original as transkript-original.md.
+
+    Returns the new paragraphs and, for every item, its new index (or -1).
+    """
+    directory = Path(directory)
+    md_path = directory / f"{stem}.md"
+    srt_path = directory / f"{stem}.srt"
+    header, old = read_transcript(md_path)
+    cues = parse_srt(srt_path.read_text("utf-8")) if srt_path.exists() else []
+    groups = _group_cues(cues, old)
+
+    backup = directory / f"{stem}-original.md"
+    if not backup.exists():
+        backup.write_bytes(md_path.read_bytes())
+
+    new, srt, index = [], [], []
+    used = set()
+    for item in items:
+        item = item if isinstance(item, dict) else {}
+        text = _norm(item.get("text", ""))
+        try:
+            i = int(item.get("i"))
+        except (TypeError, ValueError):
+            i = -1
+        if not (0 <= i < len(old)) or i in used:
+            i = -1
+        stamp = old[i]["time"] if i >= 0 else str(item.get("time", ""))
+        if not text or (i < 0 and not re.fullmatch(r"\d\d:\d\d:\d\d", stamp)):
+            index.append(-1)
+            continue
+        index.append(len(new))
+        new.append({"time": stamp, "text": text})
+        if i < 0:
+            start = _parse_clock(stamp)
+            srt.append((start, start + 5, text))
+            continue
+        used.add(i)
+        if groups is not None and groups[i]:
+            group = groups[i]
+            if text == _norm(old[i]["text"]):
+                srt.extend(group)
+            else:
+                srt.append((group[0][0], group[-1][1], text))
+        else:  # subtitles don't match the text (old or foreign file): one cue per paragraph
+            start = _parse_clock(old[i]["time"])
+            nxt = _parse_clock(old[i + 1]["time"]) if i + 1 < len(old) else start + 10
+            srt.append((start, max(nxt, start + 1), text))
+
+    _atomic_write(md_path, header + "".join(f"**[{p['time']}]** {p['text']}\n\n" for p in new))
+    _atomic_write(directory / f"{stem}.txt", "".join(p["text"] + "\n\n" for p in new))
+    _atomic_write(srt_path, "".join(
+        f"{n}\n{fmt_srt(a)} --> {fmt_srt(b)}\n{t}\n\n" for n, (a, b, t) in enumerate(srt, 1)))
+    return new, index

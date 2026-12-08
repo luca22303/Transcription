@@ -113,6 +113,14 @@ def _stop_on_signals():
     signal.signal(signal.SIGTERM, interrupt)
 
 
+def _wait_done(engine, done: threading.Event):
+    """Wait for the "finished" event, but never longer than the job runs."""
+    while not done.wait(0.5):
+        if not engine.busy:
+            done.wait(1.0)
+            return
+
+
 def run_live(args) -> int:
     from .engine import Engine
 
@@ -132,13 +140,12 @@ def run_live(args) -> int:
                                 source=source, save_audio=not args.no_audio, eco=args.eco)
     print(f"\n● Aufnahme läuft – {session}\n  Beenden mit Strg+C\n", flush=True)
     try:
-        while not done.wait(0.5):
-            pass
+        _wait_done(engine, done)
     except KeyboardInterrupt:
         print("\n■ Aufnahme beendet, verarbeite den Rest… (nochmal Strg+C = sofort beenden)", flush=True)
         engine.stop()
         try:
-            done.wait()
+            _wait_done(engine, done)
         except KeyboardInterrupt:
             engine.cancel()
             engine.wait(5)
@@ -158,7 +165,7 @@ def run_file(args) -> int:
     engine.load_model_async()
     engine.transcribe_file(str(src), title=args.titel or src.stem, prompt=args.prompt)
     try:
-        done.wait()
+        _wait_done(engine, done)
     except KeyboardInterrupt:
         engine.cancel()
         engine.wait(5)

@@ -248,3 +248,115 @@ def test_eco_mode_uses_fewer_longer_chunks():
     eco = feed(Segmenter(**ECO_CHUNKS), audio)
     assert len(eco) * 2 <= len(normal)
     assert all(20 * SAMPLE_RATE <= len(c.audio) <= 28 * SAMPLE_RATE for c in eco)
+
+
+# --- editing ----------------------------------------------------------------------
+def _write_session(tmp_path):
+    w = TranscriptWriter(tmp_path, "Strafrecht")
+    w.add_paragraph([Segment(1.0, 3.0, "Erster Satz."), Segment(3.0, 5.0, "Zweiter Satz.")])
+    w.add_paragraph([Segment(10.0, 12.0, "Mittlerer Absatz.")])
+    w.add_paragraph([Segment(20.0, 22.0, "Tschüss, bis nächste Woche.")])
+    w.close()
+
+
+def test_edit_transcript_rewrites_all_formats(tmp_path):
+    from lecture_transcriber.output import parse_srt, read_transcript, rewrite_transcript
+
+    _write_session(tmp_path)
+    # Shorten the first paragraph, keep the second, delete the last one.
+    paragraphs, index = rewrite_transcript(tmp_path, [
+        {"i": 0, "text": "Erster Satz."},
+        {"i": 1, "text": " Mittlerer   Absatz. "},
+        {"i": 2, "text": "   "},
+    ])
+    assert paragraphs == [{"time": "00:00:01", "text": "Erster Satz."},
+                          {"time": "00:00:10", "text": "Mittlerer Absatz."}]
+    assert index == [0, 1, -1]
+    header, again = read_transcript(tmp_path / "transkript.md")
+    assert header.startswith("# Strafrecht") and again == paragraphs
+    assert (tmp_path / "transkript.txt").read_text("utf-8") == "Erster Satz.\n\nMittlerer Absatz.\n\n"
+    cues = parse_srt((tmp_path / "transkript.srt").read_text("utf-8"))
+    # Edited paragraph: one cue over its whole time; unchanged one keeps its cue.
+    assert cues == [(1.0, 5.0, "Erster Satz."), (10.0, 12.0, "Mittlerer Absatz.")]
+    # The original is kept once.
+    assert "Tschüss" in (tmp_path / "transkript-original.md").read_text("utf-8")
+
+    # A deleted paragraph that is restored comes back with its own time.
+    paragraphs, index = rewrite_transcript(tmp_path, [
+        {"i": 0, "text": "Erster Satz."}, {"i": -1, "time": "00:00:20", "text": "Tschüss."},
+        {"i": 1, "text": "Mittlerer Absatz."}, {"i": 0, "text": "doppelt"},
+    ])
+    assert [p["time"] for p in paragraphs] == ["00:00:01", "00:00:20", "00:00:10"]
+    assert index == [0, 1, 2, -1]
+    assert "Tschüss" in (tmp_path / "transkript-original.md").read_text("utf-8")
+
+
+def test_edit_via_server(tmp_path):
+    import http.client
+
+    from lecture_transcriber.engine import Engine
+    from lecture_transcriber.server import AppServer
+
+    engine = Engine(str(tmp_path))
+    session = engine._new_session("Strafrecht", "live")
+    _write_session(session)
+    server = AppServer(engine, port=0)
+    server.start()
+    try:
+        c = http.client.HTTPConnection("127.0.0.1", server.port, timeout=5)
+        body = json.dumps({"id": session.name, "paragraphs": [{"i": 2, "text": "Nur das Ende."}]})
+        c.request("POST", "/api/edit", body=body, headers={"X-Vorlesung": "1"})
+        r = c.getresponse()
+        data = json.loads(r.read())
+        assert r.status == 200 and data["index"] == [0]
+        assert engine.load_session(session.name)["paragraphs"] == [{"time": "00:00:20", "text": "Nur das Ende."}]
+        c.request("POST", "/api/edit", body=json.dumps({"id": "../x", "paragraphs": []}),
+                  headers={"X-Vorlesung": "1"})
+        r = c.getresponse(); r.read()
+        assert r.status == 404
+    finally:
+        server.close()
+
+
+# --- pause -----------------------------------------------------------------------------
+def test_pause_releases_microphone_and_continues_same_session(tmp_path):
+    import time
+
+    from lecture_transcriber.audio import MicrophoneSource
+    from lecture_transcriber.engine import Engine
+
+    engine = Engine(str(tmp_path))
+    engine._model_error = "kein Modell im Test"  # recording works without the model
+    engine._model_ready.set()
+    modes = []
+    engine.on(lambda ev, d: ev == "state" and (not modes or modes[-1] != d["mode"]) and modes.append(d["mode"]))
+
+    def wait_for(mode):
+        for _ in range(100):
+            if engine.state["mode"] == mode:
+                return
+            time.sleep(0.05)
+        raise AssertionError(f"mode {mode} not reached, got {engine.state['mode']}")
+
+    src = MicrophoneSource(fake=True)
+    session = engine.start_live("Strafrecht", source=src)
+    time.sleep(1.0)
+    assert engine.pause()
+    wait_for("paused")
+    assert not src._proc.is_alive()  # microphone really released
+    with pytest.raises(RuntimeError):
+        engine.edit_session(session.name, [])
+    time.sleep(1.0)  # nothing is recorded during the pause
+    engine.resume()
+    wait_for("recording")
+    time.sleep(1.0)
+    assert engine.pause()
+    wait_for("paused")
+    engine.stop()  # "Beenden & speichern" from the pause
+    engine.wait(10)
+    assert not engine.busy and engine.state["mode"] == "idle"
+    assert modes[:5] == ["recording", "paused", "recording", "paused", "finishing"]
+    with wave.open(str(session / "aufnahme.wav")) as wf:
+        seconds = wf.getnframes() / SAMPLE_RATE
+    assert 1.6 <= seconds <= 2.8  # ~2 s recorded, the 1 s pause is not in the file
+    assert len(list(tmp_path.iterdir())) == 1  # one session, not two

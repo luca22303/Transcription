@@ -6,6 +6,8 @@ lokal auf deinem MacBook. Auf Apple-Silicon-Macs (M1–M4) nutzt sie dafür die 
 
 - **Live-Text** während der Vorlesung, mit Zeitmarken
 - **Kein Zeitlimit**: läuft so lange, wie du willst
+- **Pause** (z.B. zwischen zwei Vorlesungsblöcken): Mikrofon aus, danach im selben Transkript weiter
+- **Transkript bearbeiten**: Sätze direkt im Text ändern oder löschen, ganze Absätze mit × entfernen
 - **Speichern unter…** als Word (.docx), Text, Markdown, Untertitel (.srt) oder Audio (.wav)
 - **Archiv** aller Vorlesungen in der Seitenleiste
 - **Aufnahmen & Videos** (MP3, M4A, MP4, MOV …) per Drag & Drop nachträglich transkribieren
@@ -48,7 +50,23 @@ Beim ersten Start fragt macOS nach dem **Mikrofon-Zugriff**. Bitte erlauben.
 1. **Neue Aufnahme** → Name der Vorlesung eingeben (z.B. „Analysis I“)
 2. Optional: Fachbegriffe eintragen. Sie werden pro Vorlesung gemerkt.
 3. **Aufnahme starten**. Der Text erscheint mit wenigen Sekunden Verzögerung.
-4. **Stopp** → **Speichern unter…** → Format wählen
+4. **Pause** → dann entweder **Weiter** (gleiche Vorlesung, gleiche Datei) oder **Beenden & speichern**
+5. Text korrigieren (siehe unten) → **Speichern unter…** → Format wählen
+
+### Pause
+
+Während der Pause ist das Mikrofon wirklich aus (der orange Punkt in der Menüleiste
+verschwindet), es wird nichts aufgenommen. Was bis zur Pause gesagt wurde, wird noch fertig
+erkannt. Mit **Weiter** geht es im selben Transkript und in derselben Audiodatei weiter; die
+Zeitmarken zählen die aufgenommene Zeit, passen also weiter zur `aufnahme.wav`.
+
+### Transkript bearbeiten
+
+Nach **Beenden & speichern** (und bei allen Vorlesungen im Archiv) kannst du direkt in den Text
+klicken und ihn ändern, z.B. einzelne Sätze mitten im Absatz löschen. Mit dem **×** rechts neben
+einem Absatz löschst du ihn ganz (mit „Rückgängig“). Änderungen werden automatisch gespeichert
+und gelten für alle Formate (.docx, .txt, .md, .srt). Die unbearbeitete Fassung bleibt als
+`transkript-original.md` im Ordner der Vorlesung erhalten.
 
 Alle Vorlesungen landen außerdem automatisch in `~/Vorlesungen/`:
 
@@ -57,6 +75,7 @@ Alle Vorlesungen landen außerdem automatisch in `~/Vorlesungen/`:
 ├── transkript.md     ← mit Zeitmarken
 ├── transkript.txt    ← reiner Text (gut für ChatGPT/Claude zum Zusammenfassen)
 ├── transkript.srt    ← Untertitel
+├── transkript-original.md  ← unbearbeitete Fassung (erst nach dem ersten Bearbeiten)
 ├── aufnahme.wav      ← Audio-Backup (~115 MB pro Stunde)
 └── info.json
 ```

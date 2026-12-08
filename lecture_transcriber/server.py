@@ -160,6 +160,20 @@ class AppServer:
                     if url.path == "/api/stop":
                         app.engine.stop()
                         return self._json({"ok": True})
+                    if url.path == "/api/pause":
+                        return self._json({"ok": app.engine.pause()})
+                    if url.path == "/api/resume":
+                        app.engine.resume()
+                        return self._json({"ok": True})
+                    if url.path == "/api/edit":
+                        items = body.get("paragraphs")
+                        if not isinstance(items, list):
+                            return self._error("paragraphs fehlt")
+                        try:
+                            paragraphs, index = app.engine.edit_session(str(body.get("id", "")), items)
+                        except FileNotFoundError:
+                            return self._error("not found", 404)
+                        return self._json({"ok": True, "paragraphs": paragraphs, "index": index})
                     if url.path == "/api/cancel":
                         app.engine.cancel()
                         return self._json({"ok": True})

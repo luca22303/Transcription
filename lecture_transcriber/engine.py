@@ -26,7 +26,8 @@ from typing import Callable, Dict, Iterator, List, Optional, Tuple
 import numpy as np
 
 from .audio import SAMPLE_RATE, FileSource, MicrophoneSource, decode_audio
-from .output import TranscriptWriter, WavRecorder, fmt_clock, new_session_dir
+from .output import (TranscriptWriter, WavRecorder, fmt_clock, new_session_dir,
+                     read_transcript, rewrite_transcript)
 from .segmenter import Chunk, Segmenter
 from .transcriber import Segment, Transcriber
 
@@ -114,10 +115,14 @@ class Engine:
         self._lock = threading.RLock()
         self._job_thread: Optional[threading.Thread] = None
         self._source = None
+        self._make_source: Optional[Callable[[], object]] = None
         self._cancel = threading.Event()
+        self._stop_req = threading.Event()
+        self._pause_req = threading.Event()
+        self._resumed = threading.Event()
         self.paragraphs: List[dict] = []
         self.state: Dict = {
-            "mode": "idle",  # idle | recording | finishing | file
+            "mode": "idle",  # idle | recording | paused | finishing | file
             "model": "loading",  # loading | ready | error
             "model_desc": "",
             "model_error": "",
@@ -227,10 +232,17 @@ class Engine:
         with self._lock:
             if self.busy:
                 raise RuntimeError("Es läuft bereits eine Aufnahme oder Transkription.")
-            src = source or MicrophoneSource(device)
+            if source is not None:
+                self._make_source = lambda: source  # test input: continues where it stopped
+            else:
+                self._make_source = lambda: MicrophoneSource(device)
+            src = self._make_source()
             src.start()  # fail early (permissions, unknown device) before creating files
             self._source = src
             self._cancel.clear()
+            self._stop_req.clear()
+            self._pause_req.clear()
+            self._resumed.clear()
             session = self._new_session(title, "live", {"source": src.name, "eco": eco})
             self._job_thread = threading.Thread(
                 target=self._live_job, args=(session, title, prompt, src, save_audio, eco),
@@ -242,10 +254,33 @@ class Engine:
             return session
 
     def stop(self):
-        """Stop the recording. Remaining audio is still transcribed."""
+        """Stop the recording (also from pause). Remaining audio is still transcribed."""
+        self._stop_req.set()
         src = self._source
         if src is not None:
             src.stop()
+
+    def pause(self) -> bool:
+        """Pause the recording. The microphone is released until `resume()`."""
+        with self._lock:
+            src = self._source
+            if self.state["mode"] != "recording" or src is None or self._pause_req.is_set():
+                return False
+            self._resumed.clear()
+            self._pause_req.set()
+        src.stop()
+        return True
+
+    def resume(self):
+        """Continue a paused recording in the same session (same files)."""
+        with self._lock:
+            if self.state["mode"] != "paused" or self._make_source is None:
+                raise RuntimeError("Die Aufnahme ist nicht pausiert.")
+            src = self._make_source()
+            src.start()  # raises if the device is gone -> stays paused
+            self._source = src
+            self._pause_req.clear()
+            self._resumed.set()
 
     def cancel(self):
         """Stop and skip the transcription of anything not yet processed."""
@@ -301,7 +336,8 @@ class Engine:
         recent: List[np.ndarray] = []
         last_status = 0.0
         reported_drops = 0
-        with KeepAwake():
+        awake = KeepAwake().__enter__()
+        while True:
             for block in src.blocks():
                 if recorder:
                     recorder.write(block)
@@ -342,15 +378,46 @@ class Engine:
                     self._update(elapsed=elapsed, level=20 * np.log10(rms), backlog=backlog,
                                  warning=warning)
 
-            self._source = None
-            duration = recorded / SAMPLE_RATE
-            self._update(mode="finishing", elapsed=duration, level=-90.0)
+            if not self._pause_req.is_set() or self._stop_req.is_set():
+                break  # stopped (or the source ended by itself)
+
+            # -- paused: the microphone is released; what was said so far is
+            # transcribed. Timestamps continue with the recorded time, so they
+            # keep matching aufnahme.wav.
+            awake.__exit__()
             for chunk in segmenter.flush():
                 chunks.put(chunk)
-            chunks.put(None)
-            while worker_thread.is_alive():
-                worker_thread.join(0.3)
-                self._update(backlog=chunks.qsize())
+            warning = self.state.get("warning", "")
+            if warning.startswith(("Kein Ton", "Audio-Aussetzer")):
+                warning = ""
+            backlog = chunks.qsize()
+            self._update(mode="paused", elapsed=recorded / SAMPLE_RATE, level=-90.0,
+                         backlog=backlog, warning=warning)
+            while not self._resumed.wait(0.5) and not self._stop_req.is_set():
+                if chunks.qsize() != backlog:
+                    backlog = chunks.qsize()
+                    self._update(backlog=backlog)
+            if not self._resumed.is_set():
+                break  # "Beenden & speichern" while paused
+            self._resumed.clear()
+            src = self._source
+            if self._stop_req.is_set():  # stop raced with resume
+                src.stop()
+            reported_drops = getattr(src, "dropouts", 0)
+            awake.__enter__()
+            last_status = 0.0
+            self._update(mode="recording")
+
+        awake.__exit__()
+        self._source = None
+        duration = recorded / SAMPLE_RATE
+        self._update(mode="finishing", elapsed=duration, level=-90.0)
+        for chunk in segmenter.flush():
+            chunks.put(chunk)
+        chunks.put(None)
+        while worker_thread.is_alive():
+            worker_thread.join(0.3)
+            self._update(backlog=chunks.qsize())
 
         if recorder:
             recorder.close()
@@ -446,11 +513,20 @@ class Engine:
             return None
         info = json.loads((path / "info.json").read_text("utf-8"))
         info["id"] = session_id
-        paragraphs = []
         md = path / "transkript.md"
-        if md.exists():
-            for line in md.read_text("utf-8").splitlines():
-                if line.startswith("**[") and "]** " in line:
-                    stamp, text = line[3:].split("]** ", 1)
-                    paragraphs.append({"time": stamp, "text": text})
+        paragraphs = read_transcript(md)[1] if md.exists() else []
         return {"info": info, "paragraphs": paragraphs, "path": str(path)}
+
+    def edit_session(self, session_id: str, items: List[dict]) -> Tuple[List[dict], List[int]]:
+        """Save edits (changed/deleted paragraphs) of a finished transcript."""
+        path = self.session_path(session_id)
+        if path is None or not (path / "transkript.md").exists():
+            raise FileNotFoundError(session_id)
+        with self._lock:
+            if self.busy and self.state.get("session") == session_id:
+                raise RuntimeError("Bearbeiten geht erst, wenn die Aufnahme beendet ist.")
+            paragraphs, index = rewrite_transcript(path, items)
+            if self.state.get("last_session") == session_id or self.state.get("session") == session_id:
+                self.paragraphs = list(paragraphs)
+        self._finish_info(path, edited=datetime.now().isoformat(timespec="seconds"))
+        return paragraphs, index
