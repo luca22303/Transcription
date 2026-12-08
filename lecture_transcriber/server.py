@@ -177,6 +177,15 @@ class AppServer:
                             str(body.get("from", "")), str(body.get("to", ""))))
                     if url.path == "/api/corrections/delete":
                         return self._json(app.engine.corrections.remove(str(body.get("from", ""))))
+                    if url.path == "/api/align":
+                        try:
+                            words = app.engine.align(str(body.get("id", "")), float(body.get("start", 0)),
+                                                     float(body.get("end", 0)), str(body.get("text", "")))
+                        except FileNotFoundError:
+                            return self._error("not found", 404)
+                        except (TypeError, ValueError):
+                            return self._error("bad request")
+                        return self._json({"words": words})
                     if url.path in ("/api/fix", "/api/rename", "/api/delete", "/api/folder"):
                         sid = str(body.get("id", ""))
                         try:

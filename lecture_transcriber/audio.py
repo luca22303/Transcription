@@ -43,6 +43,38 @@ def decode_audio(path: str) -> np.ndarray:
     return np.concatenate(pieces).astype(np.float32) / 32768.0
 
 
+def decode_range(path: str, start: float, end: float) -> "tuple[np.ndarray, float]":
+    """Decode only [start, end] seconds of a file (fast, also for 4-hour recordings).
+
+    Returns (audio as 16 kHz mono float32, actual start time of that audio).
+    """
+    import av
+
+    start = max(0.0, float(start))
+    resampler = av.AudioResampler(format="s16", layout="mono", rate=SAMPLE_RATE)
+    pieces, t0 = [], None
+    with av.open(str(path), mode="r") as container:
+        stream = next((s for s in container.streams if s.type == "audio"), None)
+        if stream is None:
+            raise RuntimeError(f"Keine Tonspur gefunden in: {path}")
+        if start > 1:
+            container.seek(int((start - 1) * 1_000_000), any_frame=False, backward=True)
+        for frame in container.decode(stream):
+            t = float(frame.pts * frame.time_base) if frame.pts is not None else (t0 or 0.0)
+            if t0 is None:
+                t0 = t
+            if t > end + 0.5:
+                break
+            for out in resampler.resample(frame):
+                pieces.append(out.to_ndarray().reshape(-1))
+    if not pieces or t0 is None:
+        return np.zeros(0, dtype=np.float32), start
+    audio = np.concatenate(pieces).astype(np.float32) / 32768.0
+    a = max(0, int(round((start - t0) * SAMPLE_RATE)))
+    b = max(a, int(round((end - t0) * SAMPLE_RATE)))
+    return audio[a:b], t0 + a / SAMPLE_RATE
+
+
 def _import_sounddevice():
     try:
         import sounddevice as sd

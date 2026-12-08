@@ -25,7 +25,8 @@ from typing import Callable, Dict, Iterator, List, Optional, Tuple
 
 import numpy as np
 
-from .audio import SAMPLE_RATE, FileSource, MicrophoneSource, decode_audio
+from .align import map_word_times
+from .audio import SAMPLE_RATE, FileSource, MicrophoneSource, decode_audio, decode_range
 from .compress import Compressor
 from .export import find_audio
 from .output import (TranscriptWriter, WavRecorder, fmt_clock, new_session_dir,
@@ -121,6 +122,8 @@ class Engine:
         self.compressor = Compressor(self)  # started by the app: WAV -> M4A after recordings
         self._compress = False
         self._audio_access: Dict[str, float] = {}
+        self._align_lock = threading.Lock()
+        self._align_cache: Dict[tuple, List[List[float]]] = {}
         self._listeners: List[Listener] = []
         self._transcriber: Optional[Transcriber] = None
         self._model_ready = threading.Event()
@@ -577,6 +580,38 @@ class Engine:
         except Exception:
             info = {}
         return find_audio(path, info)
+
+    def align(self, session_id: str, start: float, end: float, text: str) -> List[List[float]]:
+        """Exact time of every word of a paragraph, computed when it is played.
+
+        Only the paragraph's piece of audio is analysed (~1 s on Apple
+        Silicon), so this costs nothing during the lecture itself.
+        """
+        if self.busy:
+            raise RuntimeError("Während einer Aufnahme nicht verfügbar.")
+        if self._transcriber is None:
+            raise RuntimeError("Spracherkennung noch nicht bereit.")
+        path = self.audio_path(session_id)
+        if path is None:
+            raise FileNotFoundError(session_id)
+        start, end = max(0.0, float(start)), float(end)
+        end = min(max(end, start + 1.0), start + 90.0)
+        text = " ".join(str(text).split())
+        key = (session_id, round(start, 2), round(end, 2), text)
+        if key in self._align_cache:
+            return self._align_cache[key]
+        with self._align_lock:
+            audio, t0 = decode_range(str(path), start - 0.5, end + 0.5)
+            if not len(audio):
+                return []
+            # No prompt: given the known text, Whisper tends to repeat it
+            # instead of listening. Plain recognition matches it reliably.
+            words = self._transcriber.word_times(audio)
+            times = map_word_times(text, [(w, a + t0, b + t0) for w, a, b in words], (start, end))
+        if len(self._align_cache) > 300:
+            self._align_cache.clear()
+        self._align_cache[key] = times
+        return times
 
     def set_folder(self, session_id: str, folder: str) -> dict:
         path = self.session_path(session_id)

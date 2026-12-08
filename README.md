@@ -10,7 +10,7 @@ lokal auf deinem MacBook. Auf Apple-Silicon-Macs (M1–M4) nutzt sie dafür die 
 - **Transkript bearbeiten**, auch schon während der Aufnahme: Sätze direkt im Text ändern oder löschen, Absätze mit × entfernen
 - **Jura-Schreibweise**: „Paragraf 823 Absatz 1 BGB“ wird automatisch zu „§ 823 Abs. 1 BGB“
 - **Suchen & Ersetzen** (⌘F), auf Wunsch als dauerhafte Korrektur für Fachbegriffe
-- **Anhören**: Zeitmarke anklicken, die Aufnahme spielt die Stelle ab und markiert dabei Wort für Wort mit
+- **Anhören**: Zeitmarke anklicken, die Aufnahme spielt die Stelle ab und markiert dabei wortgenau mit
 - **Ordner** (z.B. „Makro“, „Strafrecht AT“), Seitenleiste sortierbar nach Datum oder Ordner
 - **Archiv aufräumen**: Vorlesungen über „⋯“ umbenennen, verschieben oder löschen (Papierkorb)
 - **Platzsparend**: Aufnahmen werden nach dem Ende automatisch komprimiert (~15 MB statt 115 MB pro Stunde)
@@ -89,9 +89,13 @@ als `transkript-original.md` im Ordner der Vorlesung erhalten.
 ### Anhören
 
 Klick auf eine Zeitmarke spielt die Aufnahme ab dieser Stelle ab, z.B. um ein falsch erkanntes Wort
-zu prüfen. Das gerade gesprochene Wort wird dabei markiert. Whisper liefert Zeiten pro Satz;
-innerhalb eines Satzes wird nach Wortlänge verteilt, die Markierung ist also auf etwa einen
-Wimpernschlag genau. Der Player kann 5 Sekunden zurückspringen und schneller abspielen (bis 2×).
+zu prüfen. Das gerade gesprochene Wort wird dabei markiert, und zwar **wortgenau**: Beim Abspielen
+wird nur der gespielte Absatz noch einmal analysiert (etwa 1–2 Sekunden, der nächste Absatz wird
+schon vorab berechnet). Bis das Ergebnis da ist, wird die Stelle aus den Satzzeiten geschätzt.
+Auch bearbeitete Absätze funktionieren: „§“ bekommt die Zeit von gesprochenem „Paragraf“, selbst
+eingetippte Wörter werden zwischen ihre Nachbarn gelegt. Während der Vorlesung kostet das nichts –
+gerechnet wird nur beim Anhören (nicht während einer laufenden Aufnahme).
+Der Player kann 5 Sekunden zurückspringen und schneller abspielen (bis 2×).
 
 ### Ordner & Sortierung
 

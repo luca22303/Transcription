@@ -1131,12 +1131,47 @@ audio.addEventListener('timeupdate', () => {
 audio.addEventListener('play', () => requestAnimationFrame(tick));
 function tick() { follow_(audio.currentTime); if (!audio.paused && !$('player').classList.contains('hidden')) requestAnimationFrame(tick); }
 
-// Timing of every word inside a paragraph. Whisper gives a start/end time per
-// sentence (subtitle cue); inside a cue the words are spread by their length.
+// Exact word times: when a paragraph is played, its piece of audio is analysed
+// once more with word timestamps (about a second). Until the result is there
+// (or if it fails) the times are estimated from the sentence times.
+const aligning = new Set();
+const isPara = el => el && el.classList && el.classList.contains('p');
+function paraText(el) { return el.querySelector('.text').textContent.split(/\s+/).filter(Boolean).join(' '); }
+function paraSpan(el) {
+  const c = el._cues, a = c ? c[0][0] : secs(el.dataset.time);
+  let b = c ? c[c.length - 1][1] : null;
+  if (b == null) { const n = el.nextElementSibling; b = isPara(n) ? secs(n.dataset.time) : a + 30; }
+  return [a, Math.min(Math.max(b, a + 1), a + 90)];
+}
+async function ensureAligned(el) {
+  if (!isPara(el) || !audioSession || !hl || aligning.has(el)) return;
+  const text = paraText(el);
+  if (!text || (el._words && el._words.text === text)) return;
+  if (el._alignFail && el._alignFail.text === text && Date.now() - el._alignFail.at < 60000) return;
+  const session = audioSession, [start, end] = paraSpan(el);
+  aligning.add(el);
+  try {
+    const r = await api('/api/align', {id: session, start, end, text});
+    if (session === audioSession && paraText(el) === text && r.words && r.words.length) {
+      el._words = {text, times: r.words}; lastWordKey = '';
+    }
+  } catch (e) { el._alignFail = {text, at: Date.now()}; }
+  finally { aligning.delete(el); }
+}
+
+// Timing of every word inside a paragraph. Exact if analysed (see above),
+// else: Whisper's start/end time per sentence (subtitle cue), inside a cue
+// the words are spread by their length.
 function wordAt(el, t) {
   const textEl = el.querySelector('.text'), text = textEl.textContent;
   const words = [...text.matchAll(/\S+/g)].map(m => ({start: m.index, end: m.index + m[0].length}));
   if (!words.length) return null;
+  const ex = el._words;
+  if (ex && ex.times.length === words.length && ex.text === words.map(w => text.slice(w.start, w.end)).join(' ')) {
+    let k = -1;
+    for (let i = 0; i < ex.times.length; i++) { if (ex.times[i][0] <= t + 0.05) k = i; else break; }
+    return k < 0 ? null : {el: textEl, w: words[k]};
+  }
   let spans = [];  // [{from, to, a, b}] word index range with its time span
   const cues = el._cues;
   const counts = cues ? cues.map(c => String(c[2]).split(/\s+/).filter(Boolean).length) : [];
@@ -1169,6 +1204,10 @@ function follow_(t) {
   let now = null;
   for (const el of $('tx').querySelectorAll('.p')) { if (secs(el.dataset.time) <= t + 0.3) now = el; else break; }
   const prev = $('tx').querySelector('.p.playing');
+  if (now) {  // exact times for this paragraph and the next one
+    ensureAligned(now);
+    if (!audio.paused) ensureAligned(now.nextElementSibling);
+  }
   if (prev !== now) {
     if (prev) prev.classList.remove('playing');
     if (now) {

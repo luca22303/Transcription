@@ -538,3 +538,83 @@ def test_folders(tmp_path):
     a = engine._new_session("Makro VL 1", "live", {"folder": "Makro"})
     engine.set_folder(a.name, "  Makroökonomik  ")
     assert engine.list_sessions()[0]["folder"] == "Makroökonomik"
+
+
+def test_map_word_times_handles_edits_and_legal_notation():
+    from lecture_transcriber.align import map_word_times
+
+    rec = [(" Also", 0.6, 1.0), (" nach", 1.0, 1.3), (" Paragraf", 1.3, 1.8), (" 823", 1.8, 2.3),
+           (" ähm", 2.4, 3.4), (" haftet", 3.5, 3.9), (" wer", 3.9, 4.6)]
+    times = map_word_times("Also: Nach § 823 haftet, wer [eingefügt]", rec, (0.5, 9.0))
+    assert len(times) == 7
+    assert times[0] == [0.6, 1.0] and times[2][0] == 1.3  # "§" takes the time of "Paragraf"
+    assert times[4] == [3.5, 3.9]  # "haftet," matched despite the comma
+    assert all(a <= b for a, b in times)
+    assert all(times[i][0] <= times[i + 1][0] for i in range(len(times) - 1))
+    assert times[-1][0] >= 4.6  # word typed by hand: after the last spoken one
+    assert map_word_times("Nichts erkannt", [], (2.0, 4.0))[0][0] == 2.0
+    assert map_word_times("", rec, (0, 1)) == []
+
+
+def test_decode_range_matches_full_decode(tmp_path):
+    from lecture_transcriber.audio import decode_audio, decode_range
+    from lecture_transcriber.compress import compress_wav
+
+    audio = np.concatenate([speech_like(6, freq=180), silence(1), speech_like(6, freq=300, seed=1)])
+    rec = WavRecorder(tmp_path / "a.wav")
+    rec.write(audio)
+    rec.close()
+    compress_wav(tmp_path / "a.wav", tmp_path / "a.m4a")
+    for name in ("a.wav", "a.m4a"):
+        full = decode_audio(str(tmp_path / name))
+        part, t0 = decode_range(str(tmp_path / name), 7.5, 10.0)
+        assert abs(t0 - 7.5) < 0.01 and abs(len(part) / SAMPLE_RATE - 2.5) < 0.01
+        i = int(round(t0 * SAMPLE_RATE))
+        assert np.corrcoef(part, full[i:i + len(part)])[0, 1] > 0.99
+
+
+def test_align_endpoint(tmp_path):
+    import http.client
+
+    from lecture_transcriber.engine import Engine
+    from lecture_transcriber.server import AppServer
+
+    engine = Engine(str(tmp_path / "v"))
+    session = engine._new_session("Zivilrecht", "live")
+    _write_session(session)
+    rec = WavRecorder(session / "aufnahme.wav")
+    rec.write(speech_like(25.0))
+    rec.close()
+    calls = []
+
+    class FakeTranscriber:
+        def word_times(self, audio, prompt=None):
+            calls.append(len(audio) / SAMPLE_RATE)
+            return [(" Mittlerer", 0.6, 1.1), (" Absatz.", 1.2, 1.9)]  # relative to the piece
+
+    import threading
+    hold = threading.Event()
+    server = AppServer(engine, port=0)
+    server.start()
+    try:
+        def post(body):
+            c = http.client.HTTPConnection("127.0.0.1", server.port, timeout=5)
+            c.request("POST", "/api/align", body=json.dumps(body), headers={"X-Vorlesung": "1"})
+            r = c.getresponse()
+            return r.status, json.loads(r.read() or b"{}")
+
+        body = {"id": session.name, "start": 10.0, "end": 12.0, "text": "Mittlerer Absatz."}
+        assert post(body)[0] == 409  # speech model not loaded yet
+        engine._transcriber = FakeTranscriber()
+        status, data = post(body)
+        assert status == 200
+        assert data["words"] == [[10.1, 10.6], [10.7, 11.4]]  # shifted to recording time
+        assert post(body)[1] == data and len(calls) == 1  # cached
+        assert abs(calls[0] - 3.0) < 0.05  # only the paragraph (+0.5 s on each side) is decoded
+        assert post({**body, "id": "gibtsnicht"})[0] == 404
+        engine._job_thread = threading.Thread(target=hold.wait)
+        engine._job_thread.start()  # pretend a recording is running
+        assert post({**body, "start": 1.0})[0] == 409  # not during a recording
+    finally:
+        hold.set()
+        server.close()

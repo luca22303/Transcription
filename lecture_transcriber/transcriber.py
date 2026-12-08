@@ -260,6 +260,38 @@ class Transcriber:
         )
         return segments
 
+    def _words_mlx(self, audio: np.ndarray, prompt: Optional[str]):
+        import mlx_whisper
+
+        result = mlx_whisper.transcribe(
+            audio,
+            path_or_hf_repo=self.mlx_repo,
+            language=self.language,
+            initial_prompt=prompt,
+            condition_on_previous_text=False,
+            temperature=0.0,
+            word_timestamps=True,
+            verbose=None,
+        )
+        return [(w["word"], float(w["start"]), float(w["end"]))
+                for seg in result["segments"] for w in seg.get("words", [])]
+
+    def word_times(self, audio: np.ndarray, prompt: Optional[str] = None) -> List[Tuple[str, float, float]]:
+        """Exact start/end of every spoken word in a short piece of audio
+        (used when playing a paragraph back; seconds relative to `audio`)."""
+        if self.backend == "mlx":
+            return self._mlx_thread.submit(self._words_mlx, audio, prompt).result()
+        segments, _info = self.model.transcribe(
+            audio,
+            language=self.language,
+            beam_size=1,
+            temperature=0.0,
+            initial_prompt=prompt,
+            condition_on_previous_text=False,
+            word_timestamps=True,
+        )
+        return [(w.word, float(w.start), float(w.end)) for seg in segments for w in (seg.words or [])]
+
     # -- public API -------------------------------------------------------
     def transcribe_chunk(self, audio: np.ndarray, offset: float, eco: bool = False) -> List[Segment]:
         """Transcribe one chunk of live audio. Timestamps are absolute (offset added)."""
