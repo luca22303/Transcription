@@ -72,10 +72,10 @@
   .group-h { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 8px; cursor: pointer;
              font-size: 13px; font-weight: 600; color: var(--fg); user-select: none; }
   .group-h:hover { background: var(--hover); }
-  .group-h .chev { width: 10px; color: var(--faint); font-size: 10px; transition: transform .12s; }
+  .group-h .chev { width: 12px; height: 12px; flex: none; color: var(--muted); transition: transform .12s; }
+  .group-h .chev svg { width: 12px; height: 12px; display: block; }
   .group.open .group-h .chev { transform: rotate(90deg); }
   .group-h .n { margin-left: auto; color: var(--faint); font-weight: 400; font-size: 12px; }
-  .group-h .ic { color: var(--muted); }
   .group .items { display: none; padding-left: 10px; }
   .group.open .items { display: block; }
   .item .m .tag { background: var(--hover); border-radius: 4px; padding: 0 5px; font-size: 11px; color: var(--muted);
@@ -670,7 +670,7 @@ function renderArchive() {
     const isOpen = openFolders[key] !== undefined ? openFolders[key] : true;
     g.className = 'group' + (isOpen || (current && (current.folder || '') === name) ? ' open' : '');
     const h = document.createElement('div'); h.className = 'group-h';
-    h.innerHTML = '<span class="chev">▶</span><span class="ic">' + (name ? '📁' : '·') + '</span>';
+    h.innerHTML = '<span class="chev"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 2.5 8 6l-3.5 3.5"/></svg></span>';
     const label = document.createElement('span'); label.textContent = name || 'Ohne Ordner';
     const n = document.createElement('span'); n.className = 'n'; n.textContent = items.length;
     h.append(label, n);
