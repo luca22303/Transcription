@@ -397,4 +397,19 @@ def rewrite_transcript(directory: Path, items: List[dict],
     _atomic_write(md_path, md)
     _atomic_write(directory / f"{stem}.txt", txt)
     _atomic_write(srt_path, srt)
-    return [{"time": e["time"], "text": e["text"]} for e in new], index
+    return [{"time": e["time"], "text": e["text"], "cues": [list(c) for c in e["cues"]]}
+            for e in new], index
+
+
+def read_with_cues(directory: Path, stem: str = "transkript") -> List[dict]:
+    """Paragraphs with their subtitle cues [[start, end, text], ...] (for
+    word-by-word highlighting while the audio plays). Cues are empty if the
+    subtitles don't match the text."""
+    directory = Path(directory)
+    md_path, srt_path = directory / f"{stem}.md", directory / f"{stem}.srt"
+    if not md_path.exists():
+        return []
+    paragraphs = read_transcript(md_path)[1]
+    cues = parse_srt(srt_path.read_text("utf-8")) if srt_path.exists() else []
+    groups = _group_cues(cues, paragraphs) or [[] for _ in paragraphs]
+    return [dict(p, cues=[list(c) for c in g]) for p, g in zip(paragraphs, groups)]

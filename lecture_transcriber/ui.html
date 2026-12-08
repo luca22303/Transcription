@@ -64,6 +64,23 @@
     display: flex; align-items: center; gap: 8px;
   }
   .new-btn .plus { color: var(--rec); font-size: 12px; }
+  .side-head { display: flex; align-items: center; justify-content: space-between; padding-right: 10px; }
+  .side-head select { width: auto; font-size: 11px; padding: 2px 4px; border-radius: 6px; margin-top: 10px;
+                      color: var(--muted); background: transparent; border: 1px solid transparent; cursor: pointer; }
+  .side-head select:hover, .side-head select:focus { border-color: var(--line); box-shadow: none; }
+  .group { margin-top: 4px; }
+  .group-h { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 8px; cursor: pointer;
+             font-size: 13px; font-weight: 600; color: var(--fg); user-select: none; }
+  .group-h:hover { background: var(--hover); }
+  .group-h .chev { width: 10px; color: var(--faint); font-size: 10px; transition: transform .12s; }
+  .group.open .group-h .chev { transform: rotate(90deg); }
+  .group-h .n { margin-left: auto; color: var(--faint); font-weight: 400; font-size: 12px; }
+  .group-h .ic { color: var(--muted); }
+  .group .items { display: none; padding-left: 10px; }
+  .group.open .items { display: block; }
+  .item .m .tag { background: var(--hover); border-radius: 4px; padding: 0 5px; font-size: 11px; color: var(--muted);
+                  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 110px; }
+  .modal .box input[type=text] { margin: -6px 0 18px; }
   .side-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em;
                 color: var(--faint); padding: 14px 20px 4px; }
   #archive { flex: 1; overflow-y: auto; padding: 0 8px 8px; min-height: 0; }
@@ -213,6 +230,7 @@
   .p:hover .del, .p .del:focus-visible { opacity: 1; }
   .p .del:hover { background: var(--hover); color: var(--rec); }
   .edit-hint { color: var(--faint); font-size: 12px; margin: 0 0 18px 74px; }
+  ::highlight(word) { background-color: rgba(10, 132, 255, .28); }
   ::highlight(find) { background-color: rgba(255, 204, 0, .45); }
   ::highlight(findcur) { background-color: rgba(255, 149, 0, .85); color: #000; }
   .findbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 9px 20px; border-bottom: 1px solid var(--line);
@@ -272,7 +290,15 @@
   <div class="side-top">
     <button class="new-btn" id="newBtn"><span class="plus">●</span> Neue Aufnahme</button>
   </div>
-  <div class="side-label">Vorlesungen</div>
+  <div class="side-head">
+    <div class="side-label">Vorlesungen</div>
+    <select id="sortSel" title="Sortierung" aria-label="Sortierung">
+      <option value="date-desc">Neueste zuerst</option>
+      <option value="date-asc">Älteste zuerst</option>
+      <option value="folder-asc">Ordner A–Z</option>
+      <option value="folder-desc">Ordner Z–A</option>
+    </select>
+  </div>
   <div id="archive"><div class="empty-archive">Noch keine Aufnahmen.</div></div>
   <div class="model loading" id="model"><span class="ind"></span><span id="modelText">Lade Spracherkennung…</span></div>
 </aside>
@@ -287,6 +313,10 @@
       <label for="title">Vorlesung</label>
       <input type="text" id="title" list="titles" placeholder="z.B. Analysis I" autocomplete="off">
       <datalist id="titles"></datalist>
+
+      <label for="folder">Ordner <span class="opt">(optional)</span></label>
+      <input type="text" id="folder" list="folders" placeholder="z.B. Makro, Strafrecht AT" autocomplete="off">
+      <datalist id="folders"></datalist>
 
       <label for="device">Audioquelle</label>
       <select id="device"></select>
@@ -338,7 +368,7 @@
           <button data-f="txt">Text <small>.txt</small></button>
           <button data-f="md">Markdown mit Zeitmarken <small>.md</small></button>
           <button data-f="srt">Untertitel <small>.srt</small></button>
-          <button data-f="wav" id="saveWav">Audioaufnahme <small>.wav</small></button>
+          <button data-f="audio" id="saveWav">Audioaufnahme <small id="audioExt">.m4a</small></button>
         </div>
       </span>
       <button class="stop hidden" id="pauseBtn" title="Mikrofon aus, später weiter aufnehmen"><span class="bars"><i></i><i></i></span>Pause</button>
@@ -380,6 +410,7 @@
 <div class="toast hidden" id="toast"></div>
 <div class="modal hidden" id="modal"><div class="box" role="dialog" aria-modal="true">
   <b id="modalTitle"></b><p id="modalText"></p>
+  <input type="text" id="modalInput" list="folders" class="hidden" autocomplete="off">
   <div class="actions"><button id="modalCancel">Abbrechen</button><button class="danger" id="modalOk">Löschen</button></div>
 </div></div>
 <script>
@@ -414,12 +445,13 @@ const busy = () => ['recording', 'paused', 'finishing', 'file'].includes(state.m
 // Every shown transcript can be edited, the running recording too (paragraphs
 // that are finished). While recording, paragraphs are referenced by id.
 const editable = () => view === 'archive' ? !!viewing : view === 'live' && !!state.session;
-let refsAreIds = false, liveMaxId = -1, audioOn = false;
+let refsAreIds = false, liveMaxId = -1, audioOn = false, liveAudio = '';
 
 // ---------- rendering ----------
 function para(p, animate, ref) {
   const el = document.createElement('div'); el.className = 'p' + (animate ? ' new' : '');
   el.dataset.time = p.time;
+  el._cues = p.cues && p.cues.length ? p.cues : null;  // [[start, end, text]] for word highlighting
   let ts;
   if (audioOn) {
     ts = document.createElement('button'); ts.className = 'ts play'; ts.title = 'Ab hier anhören';
@@ -521,7 +553,11 @@ async function doSave() {
   try {
     const r = await api('/api/edit', body);
     // References may have changed (positions in the rewritten file).
-    els.forEach((el, k) => el.dataset.i = r.index[k]);
+    els.forEach((el, k) => {
+      el.dataset.i = r.index[k];
+      const np = !r.ids && r.index[k] >= 0 ? r.paragraphs[r.index[k]] : null;
+      if (np && np.cues) el._cues = np.cues.length ? np.cues : null;
+    });
     trash.forEach(el => { if (!el.isConnected) el.dataset.i = -1; });
     refsAreIds = r.ids;
     if (view === 'archive' && viewing && viewing.info.id === body.id) viewing.paragraphs = r.paragraphs;
@@ -588,29 +624,64 @@ function renderModel() {
 }
 
 let renaming = null;
+let sortMode = store.get('sort', 'date-desc'), openFolders = store.get('openFolders', {});
+function archiveItem(s, showFolder) {
+  const el = document.createElement('div');
+  const isCurrent = s.id === state.session && busy();
+  const active = (view === 'live' && s.id === state.session) || (view === 'archive' && viewing && viewing.info.id === s.id);
+  el.className = 'item' + (active ? ' active' : '');
+  const t = document.createElement('div'); t.className = 't'; t.textContent = s.title;
+  const m = document.createElement('div'); m.className = 'm';
+  if (isCurrent) { const d = document.createElement('span'); d.className = 'live-dot'; m.append(d); }
+  m.append(document.createTextNode(dateLabel(s.started) + (s.duration ? ' · ' + clock(s.duration) : '')));
+  if (showFolder && s.folder) { const f = document.createElement('span'); f.className = 'tag'; f.textContent = s.folder; m.append(f); }
+  const more = document.createElement('button'); more.className = 'more'; more.textContent = '⋯';
+  more.title = 'Umbenennen, verschieben oder löschen'; more.setAttribute('aria-label', 'Optionen für ' + s.title);
+  more.onclick = e => { e.stopPropagation(); itemMenu(s, el, more); };
+  el.append(t, m, more);
+  el.onclick = () => { if (!renaming) openSession(s.id); };
+  return el;
+}
 function renderArchive() {
   if (renaming) return;  // don't destroy the rename field
   const box = $('archive'); box.textContent = '';
-  if (!sessions.length) { box.innerHTML = '<div class="empty-archive">Noch keine Aufnahmen.</div>'; return; }
-  for (const s of sessions) {
-    const el = document.createElement('div');
-    const isCurrent = s.id === state.session && busy();
-    const active = (view === 'live' && s.id === state.session) || (view === 'archive' && viewing && viewing.info.id === s.id);
-    el.className = 'item' + (active ? ' active' : '');
-    const t = document.createElement('div'); t.className = 't'; t.textContent = s.title;
-    const m = document.createElement('div'); m.className = 'm';
-    if (isCurrent) { const d = document.createElement('span'); d.className = 'live-dot'; m.append(d); }
-    m.append(document.createTextNode(dateLabel(s.started) + (s.duration ? ' · ' + clock(s.duration) : '')));
-    const more = document.createElement('button'); more.className = 'more'; more.textContent = '⋯';
-    more.title = 'Umbenennen oder löschen'; more.setAttribute('aria-label', 'Optionen für ' + s.title);
-    more.onclick = e => { e.stopPropagation(); itemMenu(s, el, more); };
-    el.append(t, m, more);
-    el.onclick = () => { if (!renaming) openSession(s.id); };
-    box.append(el);
-  }
+  const folders = [...new Set(sessions.map(s => s.folder).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'de'));
+  const fl = $('folders'); fl.textContent = '';
+  folders.forEach(f => { const o = document.createElement('option'); o.value = f; fl.append(o); });
   const dl = $('titles'); dl.textContent = '';
   [...new Set(sessions.map(s => s.title))].slice(0, 30).forEach(t => { const o = document.createElement('option'); o.value = t; dl.append(o); });
+  if (!sessions.length) { box.innerHTML = '<div class="empty-archive">Noch keine Aufnahmen.</div>'; return; }
+  const byDate = (a, b) => (a.started || '').localeCompare(b.started || '');
+  if (sortMode.startsWith('date')) {
+    const list = [...sessions].sort(byDate);
+    if (sortMode === 'date-desc') list.reverse();
+    list.forEach(s => box.append(archiveItem(s, true)));
+    return;
+  }
+  // Grouped by folder: folders alphabetically (A–Z or Z–A), newest lecture first inside.
+  const names = sortMode === 'folder-desc' ? [...folders].reverse() : folders;
+  const groups = names.map(f => [f, sessions.filter(s => s.folder === f)]);
+  const loose = sessions.filter(s => !s.folder);
+  if (loose.length) groups.push(['', loose]);
+  const current = sessions.find(s => (view === 'live' && s.id === state.session) || (viewing && viewing.info.id === s.id));
+  for (const [name, items] of groups) {
+    const key = name || '\u0000';
+    const g = document.createElement('div');
+    const isOpen = openFolders[key] !== undefined ? openFolders[key] : true;
+    g.className = 'group' + (isOpen || (current && (current.folder || '') === name) ? ' open' : '');
+    const h = document.createElement('div'); h.className = 'group-h';
+    h.innerHTML = '<span class="chev">▶</span><span class="ic">' + (name ? '📁' : '·') + '</span>';
+    const label = document.createElement('span'); label.textContent = name || 'Ohne Ordner';
+    const n = document.createElement('span'); n.className = 'n'; n.textContent = items.length;
+    h.append(label, n);
+    h.onclick = () => { g.classList.toggle('open'); openFolders[key] = g.classList.contains('open'); store.set('openFolders', openFolders); };
+    const list = document.createElement('div'); list.className = 'items';
+    items.sort(byDate).reverse().forEach(s => list.append(archiveItem(s, false)));
+    g.append(h, list); box.append(g);
+  }
 }
+$('sortSel').value = sortMode;
+$('sortSel').onchange = () => { sortMode = $('sortSel').value; store.set('sort', sortMode); renderArchive(); };
 
 async function refreshSessions() {
   try { sessions = await (await fetch('/api/sessions')).json(); } catch (e) {}
@@ -661,8 +732,12 @@ async function loadDevices() {
 // ---------- actions ----------
 $('newBtn').onclick = async () => { await saveEdits(); if (busy()) showLive(); else show('setup'); };
 $('title').addEventListener('input', () => {
-  const prompts = store.get('prompts', {}); const p = prompts[$('title').value.trim()];
+  const title = $('title').value.trim();
+  const prompts = store.get('prompts', {}); const p = prompts[title];
   if (p !== undefined) $('prompt').value = p;
+  // Same lecture as before -> same folder.
+  const prev = sessions.find(s => s.title === title && s.folder);
+  if (prev && !$('folder').value.trim()) $('folder').value = prev.folder;
 });
 $('title').addEventListener('keydown', e => { if (e.key === 'Enter') $('startBtn').click(); });
 
@@ -674,7 +749,8 @@ $('startBtn').onclick = async () => {
   if (title) { const prompts = store.get('prompts', {}); prompts[title] = prompt; store.set('prompts', prompts); }
   $('startBtn').disabled = true;
   const eco = $('eco').checked; store.set('eco', eco);
-  try { live = []; await api('/api/start', {title, prompt, device: sel.value || null, eco}); showLive(); }
+  const folder = $('folder').value.trim();
+  try { live = []; await api('/api/start', {title, prompt, device: sel.value || null, eco, folder}); showLive(); }
   catch (e) { $('startErr').textContent = e.message; }
   finally { $('startBtn').disabled = false; }
 };
@@ -704,8 +780,9 @@ function toast(text, actionLabel, action) {
 }
 $('saveBtn').onclick = e => {
   e.stopPropagation();
-  const kind = view === 'live' ? 'live' : (viewing && viewing.info.kind);
-  $('saveWav').classList.toggle('hidden', kind !== 'live');
+  const name = view === 'live' ? liveAudio : (viewing && viewing.audio) || '';
+  $('saveWav').classList.toggle('hidden', !name);
+  $('audioExt').textContent = name.includes('.') ? name.slice(name.lastIndexOf('.')) : '';
   $('saveMenu').classList.toggle('hidden');
 };
 document.addEventListener('click', () => $('saveMenu').classList.add('hidden'));
@@ -788,7 +865,7 @@ document.addEventListener('drop', e => e.preventDefault());
 function upload(file) {
   $('uploadErr').textContent = '';
   const title = $('title').value.trim() || file.name.replace(/\.[^.]+$/, '');
-  const q = new URLSearchParams({filename: file.name, title, prompt: $('prompt').value.trim()});
+  const q = new URLSearchParams({filename: file.name, title, prompt: $('prompt').value.trim(), folder: $('folder').value.trim()});
   const xhr = new XMLHttpRequest();
   xhr.open('POST', '/api/upload?' + q);
   xhr.setRequestHeader('X-Vorlesung', '1');
@@ -810,7 +887,7 @@ async function reloadFinished() {
     const r = await fetch('/api/sessions/' + encodeURIComponent(id));
     if (!r.ok || view !== 'live' || busy() || state.session !== id) return;
     const d = await r.json();
-    live = d.paragraphs;
+    live = d.paragraphs; liveAudio = d.audio || '';
     const focused = document.activeElement && $('tx').contains(document.activeElement);
     if (focused || dirty) return;  // don't pull the text from under the cursor
     renderTranscript(live, 'Kein Text erkannt.', {keepScroll: true, audio: !!d.audio});
@@ -828,10 +905,19 @@ function itemMenu(s, el, btn) {
   const active = s.id === state.session && busy();
   const b1 = document.createElement('button'); b1.textContent = 'Umbenennen';
   b1.onclick = e => { e.stopPropagation(); closePop(); startRename(s, el); };
+  const bf = document.createElement('button'); bf.textContent = 'In Ordner verschieben…';
+  bf.onclick = async e => {
+    e.stopPropagation(); closePop();
+    const folder = await ask('„' + s.title + '“ verschieben', 'Ordnername eingeben oder auswählen. Leer lassen = ohne Ordner.',
+                             'Verschieben', s.folder || '');
+    if (folder === null) return;
+    try { await api('/api/folder', {id: s.id, folder}); } catch (err) { toast('Fehler: ' + err.message); }
+    refreshSessions();
+  };
   const b2 = document.createElement('button'); b2.textContent = 'Löschen…'; b2.className = 'danger';
   b2.disabled = active; if (active) b2.title = 'Erst die Aufnahme beenden';
   b2.onclick = e => { e.stopPropagation(); closePop(); confirmDelete(s); };
-  pop.append(b1, b2); document.body.append(pop);
+  pop.append(b1, bf, b2); document.body.append(pop);
   const r = btn.getBoundingClientRect();
   pop.style.left = Math.min(r.left, window.innerWidth - pop.offsetWidth - 8) + 'px';
   pop.style.top = Math.min(r.bottom + 4, window.innerHeight - pop.offsetHeight - 8) + 'px';
@@ -860,12 +946,23 @@ function startRename(s, el) {
   input.onkeydown = e => { if (e.key === 'Enter') finish(true); if (e.key === 'Escape') finish(false); };
   input.onblur = () => finish(true);
 }
-function ask(title, text, okLabel) {
+// Confirmation dialog; with `value` it asks for text (resolves to the text or null).
+function ask(title, text, okLabel, value) {
+  const withInput = value !== undefined;
   return new Promise(resolve => {
     $('modalTitle').textContent = title; $('modalText').textContent = text; $('modalOk').textContent = okLabel;
-    $('modal').classList.remove('hidden'); $('modalCancel').focus();
-    const done = v => { $('modal').classList.add('hidden'); document.removeEventListener('keydown', key, true); resolve(v); };
-    const key = e => { if (e.key === 'Escape') { e.preventDefault(); done(false); } };
+    $('modalOk').classList.toggle('danger', !withInput);
+    $('modalInput').classList.toggle('hidden', !withInput);
+    $('modal').classList.remove('hidden');
+    if (withInput) { $('modalInput').value = value; $('modalInput').focus(); $('modalInput').select(); } else $('modalCancel').focus();
+    const done = ok => {
+      $('modal').classList.add('hidden'); document.removeEventListener('keydown', key, true);
+      resolve(withInput ? (ok ? $('modalInput').value.trim() : null) : ok);
+    };
+    const key = e => {
+      if (e.key === 'Escape') { e.preventDefault(); done(false); }
+      if (e.key === 'Enter' && withInput) { e.preventDefault(); done(true); }
+    };
     document.addEventListener('keydown', key, true);
     $('modalOk').onclick = () => done(true); $('modalCancel').onclick = () => done(false);
     $('modal').onclick = e => { if (e.target === $('modal')) done(false); };
@@ -873,6 +970,7 @@ function ask(title, text, okLabel) {
 }
 async function confirmDelete(s) {
   const ok = await ask('„' + s.title + '“ löschen?', 'Transkript und Audioaufnahme werden in den Papierkorb verschoben.', 'Löschen');
+  if (ok === null) return;
   if (!ok) return;
   try {
     await api('/api/delete', {id: s.id});
@@ -1012,6 +1110,8 @@ function closePlayer() {
   audio.pause(); $('player').classList.add('hidden'); $('session').classList.remove('with-player');
   if (audioSession) { audio.removeAttribute('src'); audio.load(); audioSession = null; }
   document.querySelectorAll('.p.playing').forEach(x => x.classList.remove('playing'));
+  if (hl) CSS.highlights.delete('word');
+  lastWordKey = '';
 }
 $('plClose').onclick = closePlayer;
 $('plPlay').onclick = () => audio.paused ? audio.play() : audio.pause();
@@ -1026,9 +1126,48 @@ audio.addEventListener('timeupdate', () => {
   const t = audio.currentTime, d = audio.duration || 0;
   $('plTime').textContent = clock(t) + (d ? ' / ' + clock(d) : '');
   if (!seeking && d) $('plSeek').value = Math.round(t / d * 1000);
-  // Highlight the paragraph being played.
+  if (audio.paused) follow_(t);
+});
+audio.addEventListener('play', () => requestAnimationFrame(tick));
+function tick() { follow_(audio.currentTime); if (!audio.paused && !$('player').classList.contains('hidden')) requestAnimationFrame(tick); }
+
+// Timing of every word inside a paragraph. Whisper gives a start/end time per
+// sentence (subtitle cue); inside a cue the words are spread by their length.
+function wordAt(el, t) {
+  const textEl = el.querySelector('.text'), text = textEl.textContent;
+  const words = [...text.matchAll(/\S+/g)].map(m => ({start: m.index, end: m.index + m[0].length}));
+  if (!words.length) return null;
+  let spans = [];  // [{from, to, a, b}] word index range with its time span
+  const cues = el._cues;
+  const counts = cues ? cues.map(c => String(c[2]).split(/\s+/).filter(Boolean).length) : [];
+  if (cues && counts.reduce((x, y) => x + y, 0) === words.length) {
+    let k = 0;
+    cues.forEach((c, i) => { spans.push({from: k, to: k + counts[i], a: c[0], b: c[1]}); k += counts[i]; });
+  } else {  // text was edited a lot: spread over the whole paragraph
+    const next = el.nextElementSibling && el.nextElementSibling.dataset.time;
+    const a = secs(el.dataset.time), b = next ? Math.max(secs(next), a + 1) : a + text.length * 0.065;
+    spans = [{from: 0, to: words.length, a, b}];
+  }
+  let span = spans.find(sp => t >= sp.a && t < sp.b);
+  if (!span) {  // between two sentences: keep the last spoken word
+    const before = spans.filter(sp => sp.b <= t);
+    if (!before.length) return null;
+    const last = before[before.length - 1];
+    return last.to > last.from ? {el: textEl, w: words[last.to - 1]} : null;
+  }
+  const ws = words.slice(span.from, span.to);
+  if (!ws.length) return null;
+  const chars = ws.reduce((n, w) => n + (w.end - w.start) + 1, 0);
+  const target = (t - span.a) / Math.max(0.01, span.b - span.a) * chars;
+  let acc = 0;
+  for (const w of ws) { acc += (w.end - w.start) + 1; if (acc >= target) return {el: textEl, w}; }
+  return {el: textEl, w: ws[ws.length - 1]};
+}
+let lastWordKey = '';
+function follow_(t) {
+  // Paragraph being played.
   let now = null;
-  for (const el of $('tx').querySelectorAll('.p')) { if (secs(el.dataset.time) <= t + 0.5) now = el; else break; }
+  for (const el of $('tx').querySelectorAll('.p')) { if (secs(el.dataset.time) <= t + 0.3) now = el; else break; }
   const prev = $('tx').querySelector('.p.playing');
   if (prev !== now) {
     if (prev) prev.classList.remove('playing');
@@ -1038,7 +1177,16 @@ audio.addEventListener('timeupdate', () => {
       if (!editing && !audio.paused) now.scrollIntoView({block: 'nearest', behavior: 'smooth'});
     }
   }
-});
+  // Word being spoken.
+  if (!hl) return;
+  const hit = now ? wordAt(now, t) : null;
+  const key = hit ? now.dataset.time + ':' + hit.w.start : '';
+  if (key === lastWordKey) return;
+  lastWordKey = key;
+  const h = new Highlight();
+  if (hit) { const r = textRange(hit.el, hit.w.start, hit.w.end); if (r) h.add(r); }
+  CSS.highlights.set('word', h);
+}
 
 // ---------- saved corrections (setup screen) ----------
 let corrections = [];

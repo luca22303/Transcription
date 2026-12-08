@@ -16,17 +16,36 @@ FORMATS: Dict[str, dict] = {
     "md": {"label": "Markdown (mit Zeitmarken)", "ext": ".md", "mime": "text/markdown; charset=utf-8"},
     "srt": {"label": "Untertitel (SRT)", "ext": ".srt", "mime": "application/x-subrip"},
     "wav": {"label": "Audioaufnahme (WAV)", "ext": ".wav", "mime": "audio/wav"},
+    # The recording in whatever form it is stored (WAV, compressed M4A, imported file).
+    "audio": {"label": "Audioaufnahme", "ext": "", "mime": "application/octet-stream"},
 }
 
+AUDIO_MIME = {".wav": "audio/wav", ".m4a": "audio/mp4", ".mp3": "audio/mpeg", ".mp4": "video/mp4",
+              ".mov": "video/quicktime", ".aac": "audio/aac", ".flac": "audio/flac", ".ogg": "audio/ogg",
+              ".webm": "video/webm", ".mkv": "video/x-matroska"}
 
-def available_formats(session_dir: Path) -> List[str]:
+
+def find_audio(session_dir: Path, info: Optional[dict] = None) -> Optional[Path]:
+    """aufnahme.wav, the compressed aufnahme.m4a, or the imported file."""
+    for name in ("aufnahme.wav", "aufnahme.m4a"):
+        if (session_dir / name).exists():
+            return session_dir / name
+    source = Path(str((info or {}).get("source", ""))).name
+    if source and (session_dir / source).is_file():
+        return session_dir / source
+    return None
+
+
+def available_formats(session_dir: Path, info: Optional[dict] = None) -> List[str]:
     out = ["docx", "txt", "md", "srt"]
     if (session_dir / "aufnahme.wav").exists():
         out.append("wav")
+    if find_audio(session_dir, info):
+        out.append("audio")
     return out
 
 
-def default_filename(info: dict, fmt: str) -> str:
+def default_filename(info: dict, fmt: str, ext: str = "") -> str:
     title = info.get("title") or "Vorlesung"
     started = info.get("started", "")
     try:
@@ -34,7 +53,7 @@ def default_filename(info: dict, fmt: str) -> str:
     except ValueError:
         date = ""
     safe = "".join(c for c in title if c not in '/\\:*?"<>|').strip() or "Vorlesung"
-    return f"{safe} {date}".strip() + FORMATS[fmt]["ext"]
+    return f"{safe} {date}".strip() + (ext or FORMATS[fmt]["ext"])
 
 
 def _date_line(info: dict) -> str:
@@ -61,10 +80,13 @@ def export_bytes(session_dir: Path, info: dict, paragraphs: List[dict], fmt: str
 
 def export_to(session_dir: Path, info: dict, paragraphs: List[dict], fmt: str, target: Path):
     target = Path(target)
+    audio = find_audio(session_dir, info) if fmt == "audio" else None
     if not target.suffix:
-        target = target.with_suffix(FORMATS[fmt]["ext"])
+        target = target.with_suffix(audio.suffix if audio else FORMATS[fmt]["ext"])
     if fmt == "wav":
         shutil.copyfile(session_dir / "aufnahme.wav", target)
+    elif fmt == "audio":
+        shutil.copyfile(audio, target)
     else:
         target.write_bytes(export_bytes(session_dir, info, paragraphs, fmt))
     return target

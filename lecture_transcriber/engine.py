@@ -26,8 +26,10 @@ from typing import Callable, Dict, Iterator, List, Optional, Tuple
 import numpy as np
 
 from .audio import SAMPLE_RATE, FileSource, MicrophoneSource, decode_audio
+from .compress import Compressor
+from .export import find_audio
 from .output import (TranscriptWriter, WavRecorder, fmt_clock, new_session_dir,
-                     read_transcript, rewrite_transcript)
+                     read_transcript, read_with_cues, rewrite_transcript)
 from .segmenter import Chunk, Segmenter
 from .textfix import Corrections, fix_text
 from .transcriber import Segment, Transcriber
@@ -97,6 +99,10 @@ class KeepAwake:
             self._activity = None
 
 
+def _clean_folder(folder) -> str:
+    return " ".join(str(folder or "").split())[:60]
+
+
 class Engine:
     def __init__(
         self,
@@ -112,6 +118,9 @@ class Engine:
         # German legal notation (§ 823 Abs. 1 BGB) only makes sense for German.
         self.legal_format = (language or "de").lower() in ("de", "auto")
         self.corrections = Corrections(self.output_dir / ".korrekturen.json")
+        self.compressor = Compressor(self)  # started by the app: WAV -> M4A after recordings
+        self._compress = False
+        self._audio_access: Dict[str, float] = {}
         self._listeners: List[Listener] = []
         self._transcriber: Optional[Transcriber] = None
         self._model_ready = threading.Event()
@@ -142,6 +151,17 @@ class Engine:
             "last_session": "",
             "eco": False,
         }
+
+    def enable_compression(self):
+        """Compress finished recordings (and older ones) in the background."""
+        self._compress = True
+        self.compressor.start()
+
+    def audio_recently_played(self, session_id: str, seconds: float = 900) -> bool:
+        return time.monotonic() - self._audio_access.get(session_id, -1e9) < seconds
+
+    def touch_audio(self, session_id: str):
+        self._audio_access[session_id] = time.monotonic()
 
     # -- events -------------------------------------------------------------
     def on(self, listener: Listener):
@@ -249,6 +269,7 @@ class Engine:
         source=None,
         save_audio: bool = True,
         eco: bool = False,
+        folder: str = "",
     ) -> Path:
         """Start recording. Raises SystemExit/RuntimeError if the device can't be opened."""
         with self._lock:
@@ -265,7 +286,8 @@ class Engine:
             self._stop_req.clear()
             self._pause_req.clear()
             self._resumed.clear()
-            session = self._new_session(title, "live", {"source": src.name, "eco": eco})
+            session = self._new_session(title, "live", {"source": src.name, "eco": eco,
+                                                         "folder": _clean_folder(folder)})
             self._job_thread = threading.Thread(
                 target=self._live_job, args=(session, title, prompt, src, save_audio, eco),
                 daemon=True, name="live-job",
@@ -449,19 +471,22 @@ class Engine:
         self._finish_info(session, duration=round(duration, 1),
                           model=self._transcriber.description if self._transcriber else "")
         self._update(mode="idle", backlog=0, last_session=session.name, warning="")
+        if self._compress:
+            self.compressor.kick()
         self._emit("finished", {"session": session.name, "path": str(session),
                                 "duration": duration, "speed": speed,
                                 "transcript": str(writer.md_path)})
 
     def transcribe_file(self, path: str, title: str = "", prompt: str = "",
-                        move: bool = False) -> Path:
+                        move: bool = False, folder: str = "") -> Path:
         """Transcribe an existing recording into a new session folder."""
         src = Path(path)
         with self._lock:
             if self.busy:
                 raise RuntimeError("Es läuft bereits eine Aufnahme oder Transkription.")
             self._cancel.clear()
-            session = self._new_session(title or src.stem, "datei", {"source": src.name})
+            session = self._new_session(title or src.stem, "datei", {"source": src.name,
+                                                                   "folder": _clean_folder(folder)})
             target = session / src.name
             if move:
                 shutil.move(str(src), target)
@@ -537,25 +562,29 @@ class Engine:
             return None
         info = json.loads((path / "info.json").read_text("utf-8"))
         info["id"] = session_id
-        md = path / "transkript.md"
-        paragraphs = read_transcript(md)[1] if md.exists() else []
+        paragraphs = read_with_cues(path)
         audio = self.audio_path(session_id)
         return {"info": info, "paragraphs": paragraphs, "path": str(path),
                 "audio": audio.name if audio else ""}
 
     def audio_path(self, session_id: str) -> Optional[Path]:
-        """The recording of a session: aufnahme.wav or the imported file."""
+        """The recording of a session: aufnahme.wav/.m4a or the imported file."""
         path = self.session_path(session_id)
         if path is None:
             return None
-        if (path / "aufnahme.wav").exists():
-            return path / "aufnahme.wav"
         try:
-            source = json.loads((path / "info.json").read_text("utf-8")).get("source", "")
+            info = json.loads((path / "info.json").read_text("utf-8"))
         except Exception:
-            source = ""
-        candidate = path / Path(str(source)).name if source else None
-        return candidate if candidate and candidate.is_file() else None
+            info = {}
+        return find_audio(path, info)
+
+    def set_folder(self, session_id: str, folder: str) -> dict:
+        path = self.session_path(session_id)
+        if path is None:
+            raise FileNotFoundError(session_id)
+        folder = _clean_folder(folder)
+        self._finish_info(path, folder=folder)
+        return {"id": session_id, "folder": folder}
 
     def _check_not_active(self, session_id: str):
         if self.busy and self.state.get("session") == session_id:

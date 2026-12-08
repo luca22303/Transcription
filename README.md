@@ -10,8 +10,10 @@ lokal auf deinem MacBook. Auf Apple-Silicon-Macs (M1–M4) nutzt sie dafür die 
 - **Transkript bearbeiten**, auch schon während der Aufnahme: Sätze direkt im Text ändern oder löschen, Absätze mit × entfernen
 - **Jura-Schreibweise**: „Paragraf 823 Absatz 1 BGB“ wird automatisch zu „§ 823 Abs. 1 BGB“
 - **Suchen & Ersetzen** (⌘F), auf Wunsch als dauerhafte Korrektur für Fachbegriffe
-- **Anhören**: Zeitmarke anklicken, die Aufnahme spielt genau diese Stelle ab
-- **Archiv aufräumen**: Vorlesungen über „⋯“ umbenennen oder löschen (Papierkorb)
+- **Anhören**: Zeitmarke anklicken, die Aufnahme spielt die Stelle ab und markiert dabei Wort für Wort mit
+- **Ordner** (z.B. „Makro“, „Strafrecht AT“), Seitenleiste sortierbar nach Datum oder Ordner
+- **Archiv aufräumen**: Vorlesungen über „⋯“ umbenennen, verschieben oder löschen (Papierkorb)
+- **Platzsparend**: Aufnahmen werden nach dem Ende automatisch komprimiert (~15 MB statt 115 MB pro Stunde)
 - **Speichern unter…** als Word (.docx), Text, Markdown, Untertitel (.srt) oder Audio (.wav)
 - **Archiv** aller Vorlesungen in der Seitenleiste
 - **Aufnahmen & Videos** (MP3, M4A, MP4, MOV …) per Drag & Drop nachträglich transkribieren
@@ -87,7 +89,25 @@ als `transkript-original.md` im Ordner der Vorlesung erhalten.
 ### Anhören
 
 Klick auf eine Zeitmarke spielt die Aufnahme ab dieser Stelle ab, z.B. um ein falsch erkanntes Wort
-zu prüfen. Der Player kann 5 Sekunden zurückspringen und schneller abspielen (bis 2×).
+zu prüfen. Das gerade gesprochene Wort wird dabei markiert. Whisper liefert Zeiten pro Satz;
+innerhalb eines Satzes wird nach Wortlänge verteilt, die Markierung ist also auf etwa einen
+Wimpernschlag genau. Der Player kann 5 Sekunden zurückspringen und schneller abspielen (bis 2×).
+
+### Ordner & Sortierung
+
+Beim Start einer Aufnahme kannst du einen **Ordner** angeben. Für eine Vorlesung, die du schon
+einmal aufgenommen hast, wird er automatisch vorgeschlagen. Oben in der Seitenleiste sortierst du
+nach **Datum** (neueste/älteste zuerst) oder gruppierst nach **Ordner** (A–Z/Z–A). Über „⋯“ lässt
+sich eine Vorlesung nachträglich in einen anderen Ordner verschieben.
+
+### Speicherplatz
+
+Während der Aufnahme wird verlustfrei als WAV gespeichert (absturzsicher, ~115 MB/h). Erst wenn
+die Vorlesung fertig transkribiert ist, wandelt die App die Aufnahme im Hintergrund in M4A um
+(~15 MB/h, eine 4-Stunden-Aufnahme in unter einer Minute). Sprache klingt danach praktisch
+gleich, und auch die Erkennung bleibt gleich gut (im Test identische Fehlerrate), falls du eine
+Datei neu transkribieren willst. Ältere WAV-Aufnahmen werden beim nächsten App-Start ebenfalls
+komprimiert. Während eine Aufnahme läuft, wird nie komprimiert.
 
 ### Archiv
 
@@ -102,7 +122,7 @@ Alle Vorlesungen landen außerdem automatisch in `~/Vorlesungen/`:
 ├── transkript.txt    ← reiner Text (gut für ChatGPT/Claude zum Zusammenfassen)
 ├── transkript.srt    ← Untertitel
 ├── transkript-original.md  ← unbearbeitete Fassung (erst nach dem ersten Bearbeiten)
-├── aufnahme.wav      ← Audio-Backup (~115 MB pro Stunde)
+├── aufnahme.m4a      ← Audio (~15 MB pro Stunde; während der Aufnahme aufnahme.wav)
 └── info.json
 ```
 

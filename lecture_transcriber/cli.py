@@ -46,7 +46,9 @@ def build_parser() -> argparse.ArgumentParser:
     _add_model_args(live)
     live.add_argument("-d", "--device", default=None,
                       help="Eingabegerät (Nummer oder Teil des Namens, siehe `vorlesung geraete`)")
-    live.add_argument("--no-audio", action="store_true", help="Audio nicht als WAV speichern")
+    live.add_argument("--no-audio", action="store_true", help="Audio nicht speichern")
+    live.add_argument("--wav", action="store_true", help="Audio als WAV behalten (sonst M4A, ~8x kleiner)")
+    live.add_argument("-f", "--ordner", default="", help="Ordner in der App, z.B. 'Makro'")
     live.add_argument("--eco", action="store_true",
                       help="Energiesparmodus: deutlich weniger Rechenlast/Akku, Text ~30 s verzögert")
     live.add_argument("--input-file", default=None, help=argparse.SUPPRESS)  # testing
@@ -137,7 +139,8 @@ def run_live(args) -> int:
 
         source = FileSource(args.input_file, speed=args.speed)
     session = engine.start_live(title=args.titel, device=args.device, prompt=args.prompt,
-                                source=source, save_audio=not args.no_audio, eco=args.eco)
+                                source=source, save_audio=not args.no_audio, eco=args.eco,
+                                folder=args.ordner)
     print(f"\n● Aufnahme läuft – {session}\n  Beenden mit Strg+C\n", flush=True)
     try:
         _wait_done(engine, done)
@@ -149,6 +152,15 @@ def run_live(args) -> int:
         except KeyboardInterrupt:
             engine.cancel()
             engine.wait(5)
+    if not args.no_audio and not args.wav and (session / "aufnahme.wav").exists():
+        from .compress import compress_session
+
+        try:
+            m4a = compress_session(session)
+            if m4a:
+                print(f"Audio komprimiert: {m4a}", flush=True)
+        except Exception as exc:
+            print(f"Audio bleibt als WAV ({exc})", flush=True)
     return 0
 
 

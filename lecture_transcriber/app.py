@@ -69,6 +69,7 @@ def run_app(args) -> int:
 
     engine = Engine(args.output, model=args.model, language=args.language, backend=args.backend)
     engine.load_model_async()
+    engine.enable_compression()  # WAV -> M4A after each recording (~8x smaller)
     server = AppServer(engine, host=args.host, port=args.port,
                        test_input=args.input_file, test_speed=args.speed)
     server.start()

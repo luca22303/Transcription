@@ -21,7 +21,8 @@ from typing import Callable, List, Optional
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from .engine import Engine
-from .export import FORMATS, available_formats, default_filename, export_bytes, export_to
+from .export import (AUDIO_MIME, FORMATS, available_formats, default_filename, export_bytes,
+                     export_to, find_audio)
 
 
 def _ui_html() -> bytes:
@@ -176,13 +177,15 @@ class AppServer:
                             str(body.get("from", "")), str(body.get("to", ""))))
                     if url.path == "/api/corrections/delete":
                         return self._json(app.engine.corrections.remove(str(body.get("from", ""))))
-                    if url.path in ("/api/fix", "/api/rename", "/api/delete"):
+                    if url.path in ("/api/fix", "/api/rename", "/api/delete", "/api/folder"):
                         sid = str(body.get("id", ""))
                         try:
                             if url.path == "/api/fix":
                                 return self._json({"ok": True, "paragraphs": app.engine.apply_fixes(sid)})
                             if url.path == "/api/rename":
                                 return self._json(app.engine.rename_session(sid, body.get("title", "")))
+                            if url.path == "/api/folder":
+                                return self._json(app.engine.set_folder(sid, body.get("folder", "")))
                             return self._json({"ok": True, "where": app.engine.delete_session(sid)})
                         except FileNotFoundError:
                             return self._error("not found", 404)
@@ -221,7 +224,7 @@ class AppServer:
                 if data is None:
                     return None
                 session_dir = Path(data["path"])
-                if fmt not in available_formats(session_dir):
+                if fmt not in available_formats(session_dir, data["info"]):
                     return None
                 return session_dir, data["info"], data["paragraphs"]
 
@@ -230,16 +233,20 @@ class AppServer:
                 if args is None:
                     return self._error("not found", 404)
                 session_dir, info, paragraphs = args
-                name = default_filename(info, fmt)
+                audio = find_audio(session_dir, info) if fmt == "audio" else None
+                name = default_filename(info, fmt, audio.suffix if audio else "")
                 if fmt == "wav":
                     body = (session_dir / "aufnahme.wav").read_bytes()
+                elif audio is not None:
+                    body = audio.read_bytes()
                 else:
                     body = export_bytes(session_dir, info, paragraphs, fmt)
                 self.send_response(200)
-                self.send_header("Content-Type", FORMATS[fmt]["mime"])
+                self.send_header("Content-Type", AUDIO_MIME.get(audio.suffix.lower(), "application/octet-stream")
+                                 if audio else FORMATS[fmt]["mime"])
                 self.send_header("Content-Length", str(len(body)))
                 self.send_header("Content-Disposition",
-                                 f"attachment; filename=\"transkript{FORMATS[fmt]['ext']}\"; "
+                                 f"attachment; filename=\"transkript{audio.suffix if audio else FORMATS[fmt]['ext']}\"; "
                                  f"filename*=UTF-8''{quote(name)}")
                 self.end_headers()
                 self.wfile.write(body)
@@ -249,6 +256,7 @@ class AppServer:
                 path = app.engine.audio_path(session_id)
                 if path is None:
                     return self._error("not found", 404)
+                app.engine.touch_audio(session_id)  # don't compress it away while listening
                 size = path.stat().st_size
                 start, end = 0, size - 1
                 m = re.match(r"bytes=(\d*)-(\d*)$", self.headers.get("Range", "").strip())
@@ -268,9 +276,8 @@ class AppServer:
                     self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
                 else:
                     self.send_response(200)
-                ctype = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-                if path.suffix.lower() == ".m4a":
-                    ctype = "audio/mp4"
+                ctype = (AUDIO_MIME.get(path.suffix.lower()) or mimetypes.guess_type(path.name)[0]
+                         or "application/octet-stream")
                 self.send_header("Content-Type", ctype)
                 self.send_header("Accept-Ranges", "bytes")
                 self.send_header("Content-Length", str(end - start + 1))
@@ -297,7 +304,8 @@ class AppServer:
                 if app.save_dialog is None:
                     return self._error("no dialog", 501)  # UI falls back to a download
                 session_dir, info, paragraphs = args
-                chosen = app.save_dialog(default_filename(info, fmt))
+                audio = find_audio(session_dir, info) if fmt == "audio" else None
+                chosen = app.save_dialog(default_filename(info, fmt, audio.suffix if audio else ""))
                 if not chosen:
                     return self._json({"ok": False, "cancelled": True})
                 target = export_to(session_dir, info, paragraphs, fmt, Path(chosen))
@@ -329,6 +337,7 @@ class AppServer:
                     prompt=(data.get("prompt") or "").strip(),
                     source=source,
                     eco=bool(data.get("eco")),
+                    folder=str(data.get("folder") or ""),
                 )
                 self._json({"ok": True, "session": session.name})
 
@@ -336,6 +345,7 @@ class AppServer:
                 name = Path(unquote(query.get("filename", ["aufnahme"])[0])).name or "aufnahme"
                 title = (query.get("title", [""])[0]).strip()
                 prompt = (query.get("prompt", [""])[0]).strip()
+                folder = (query.get("folder", [""])[0]).strip()
                 length = int(self.headers.get("Content-Length") or 0)
                 if length <= 0:
                     return self._error("Leere Datei")
@@ -354,7 +364,7 @@ class AppServer:
                         fh.write(block)
                         remaining -= len(block)
                 session = app.engine.transcribe_file(
-                    str(tmp), title=title or Path(name).stem, prompt=prompt, move=True
+                    str(tmp), title=title or Path(name).stem, prompt=prompt, move=True, folder=folder
                 )
                 self._json({"ok": True, "session": session.name})
 

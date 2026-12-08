@@ -19,6 +19,10 @@ from lecture_transcriber.segmenter import Segmenter
 from lecture_transcriber.transcriber import Segment, clean_segments
 
 
+def plain(paragraphs):
+    return [{"time": p["time"], "text": p["text"]} for p in paragraphs]
+
+
 def speech_like(seconds, freq=220.0, amp=0.3, seed=0):
     """Amplitude-modulated tone, loud enough to count as speech for the segmenter."""
     t = np.arange(int(seconds * SAMPLE_RATE)) / SAMPLE_RATE
@@ -204,7 +208,8 @@ def test_archive_roundtrip(tmp_path):
     items = engine.list_sessions()
     assert items[0]["title"] == "Analysis I" and items[0]["duration"] == 7.0
     data = engine.load_session(items[0]["id"])
-    assert data["paragraphs"] == [{"time": "00:00:05", "text": "Grenzwerte."}]
+    assert plain(data["paragraphs"]) == [{"time": "00:00:05", "text": "Grenzwerte."}]
+    assert data["paragraphs"][0]["cues"] == [[5.0, 7.0, "Grenzwerte."]]
     assert json.loads((session / "info.json").read_text())["kind"] == "live"
 
 
@@ -269,11 +274,11 @@ def test_edit_transcript_rewrites_all_formats(tmp_path):
         {"i": 1, "text": " Mittlerer   Absatz. "},
         {"i": 2, "text": "   "},
     ])
-    assert paragraphs == [{"time": "00:00:01", "text": "Erster Satz."},
-                          {"time": "00:00:10", "text": "Mittlerer Absatz."}]
+    assert plain(paragraphs) == [{"time": "00:00:01", "text": "Erster Satz."},
+                                 {"time": "00:00:10", "text": "Mittlerer Absatz."}]
     assert index == [0, 1, -1]
     header, again = read_transcript(tmp_path / "transkript.md")
-    assert header.startswith("# Strafrecht") and again == paragraphs
+    assert header.startswith("# Strafrecht") and again == plain(paragraphs)
     assert (tmp_path / "transkript.txt").read_text("utf-8") == "Erster Satz.\n\nMittlerer Absatz.\n\n"
     cues = parse_srt((tmp_path / "transkript.srt").read_text("utf-8"))
     # The deleted sentence loses its subtitle, the rest keeps its timing.
@@ -309,7 +314,7 @@ def test_edit_via_server(tmp_path):
         r = c.getresponse()
         data = json.loads(r.read())
         assert r.status == 200 and data["index"] == [0]
-        assert engine.load_session(session.name)["paragraphs"] == [{"time": "00:00:20", "text": "Nur das Ende."}]
+        assert plain(engine.load_session(session.name)["paragraphs"]) == [{"time": "00:00:20", "text": "Nur das Ende."}]
         c.request("POST", "/api/edit", body=json.dumps({"id": "../x", "paragraphs": []}),
                   headers={"X-Vorlesung": "1"})
         r = c.getresponse(); r.read()
@@ -469,3 +474,67 @@ def test_fix_existing_transcript(tmp_path):
     engine.corrections.add("Käufer", "Käufer (K)")
     paragraphs = engine.apply_fixes(session.name)
     assert paragraphs[0]["text"] == "Nach § 433 Abs. 2 BGB zahlt der Käufer (K)."
+
+
+# --- compression & folders ---------------------------------------------------------------
+def test_compression_shrinks_and_keeps_audio(tmp_path):
+    from lecture_transcriber.audio import decode_audio
+    from lecture_transcriber.compress import compress_session
+    from lecture_transcriber.engine import Engine
+
+    engine = Engine(str(tmp_path))
+    session = engine._new_session("Makro", "live")
+    audio = np.concatenate([speech_like(20, freq=180), silence(2), speech_like(20, freq=260)])
+    rec = WavRecorder(session / "aufnahme.wav")
+    rec.write(audio)
+    rec.close()
+    wav_size = (session / "aufnahme.wav").stat().st_size
+    m4a = compress_session(session)
+    assert m4a.name == "aufnahme.m4a" and not (session / "aufnahme.wav").exists()
+    assert m4a.stat().st_size * 6 < wav_size
+    back = decode_audio(str(m4a))
+    assert abs(len(back) - len(audio)) < SAMPLE_RATE * 0.1
+    assert engine.audio_path(session.name) == m4a
+    assert engine.load_session(session.name)["audio"] == "aufnahme.m4a"
+    from lecture_transcriber.export import available_formats
+    assert "audio" in available_formats(session) and "wav" not in available_formats(session)
+
+
+def test_compressor_waits_while_recording(tmp_path):
+    from lecture_transcriber.compress import Compressor
+
+    class FakeEngine:
+        output_dir = tmp_path
+        busy = True
+        state = {}
+        def audio_recently_played(self, _): return False
+        def _emit(self, *a): pass
+
+    session = tmp_path / "2026-01-01_10-00_X"
+    session.mkdir()
+    (session / "info.json").write_text("{}")
+    rec = WavRecorder(session / "aufnahme.wav")
+    rec.write(speech_like(2))
+    rec.close()
+    eng = FakeEngine()
+    c = Compressor(eng)
+    c.start()
+    import time
+    time.sleep(4)
+    assert (session / "aufnahme.wav").exists()  # a lecture is running: hands off
+    eng.busy = False
+    c.kick()
+    for _ in range(60):
+        if (session / "aufnahme.m4a").exists() and not (session / "aufnahme.wav").exists():
+            break
+        time.sleep(0.2)
+    assert (session / "aufnahme.m4a").exists() and not (session / "aufnahme.wav").exists()
+
+
+def test_folders(tmp_path):
+    from lecture_transcriber.engine import Engine
+
+    engine = Engine(str(tmp_path))
+    a = engine._new_session("Makro VL 1", "live", {"folder": "Makro"})
+    engine.set_folder(a.name, "  Makroökonomik  ")
+    assert engine.list_sessions()[0]["folder"] == "Makroökonomik"
