@@ -63,7 +63,7 @@ _LIST = re.compile(r"(\s*,\s*|\s+(?:und|oder|bis)\s+)(?=\d)", re.I)
 _LAW = re.compile(
     r"\s+(?:(" + "|".join(n for n, _ in _LAW_NAMES) + r")|((?:[A-Za-z]\.){2,}|[A-Za-z]{2,12}))(?![\wäöüß])"
 )
-_IVM = re.compile(r"\s+(?:in\s+Verbindung\s+mit|i\.\s?V\.\s?m\.?)\s+(?=(?:Paragra|§|Art))", re.I)
+_IVM = re.compile(r"\s+(?:in\s+Verbindung\s+mit|i\.\s?V\.\s?m\.?)\s+(?=(?:Paragra|§|Art|\d))", re.I)
 
 
 def _law(match: re.Match) -> Optional[str]:
@@ -78,7 +78,10 @@ def _law(match: re.Match) -> Optional[str]:
 
 
 def _citation(text: str, pos: int, head: str):
-    """Parse one citation starting at `pos` (after the head). Returns (str, end)."""
+    """Parse one citation starting at `pos` (after the head).
+
+    Returns (citation, end, law) - law is the abbreviation found after it or None.
+    """
     units, plural = [], head.lower().startswith(("paragrafen", "paragraphen", "§§", "artikeln"))
     while True:
         m = _UNIT.match(text, pos)
@@ -124,34 +127,72 @@ def _citation(text: str, pos: int, head: str):
         plural = True
         pos = sep.end()
     if not units:
-        return None, pos
+        return None, pos, None
     is_article = head.lower().startswith("art")
     out = ("Art. " if is_article else ("§§ " if plural else "§ ")) + "".join(units)
+    found = None
     law = _LAW.match(text, pos)
     if law:
         abbr = _law(law)
         if abbr:
             out += " " + abbr
             pos = law.end()
-    return out, pos
+            found = abbr
+    return out, pos, found
 
 
 # Upper-case spellings of mixed-case abbreviations anywhere in the text: "STGB" -> "StGB".
 _CASE = re.compile(r"\b(" + "|".join(k for k, v in _LAWS.items() if k != v) + r")\b")
 
 
+# Whisper often drops the spoken word "Paragraf" and writes just the number
+# ("823 Absatz 1", "433 BGB"). A bare number counts as a citation if it is
+# followed by "Absatz"/"Abs." or by a law. Not after words like "Seite".
+_BARE = re.compile(r"(?<![\w§.,:/-])(?=\d{1,4}(?!\d|[.,]\d))")
+_PREV_WORD = re.compile(r"(\S+)\s*$")
+_NOT_AFTER = {
+    "kapitel", "seite", "seiten", "s", "folie", "folien", "abschnitt", "nummer", "nr", "randnummer",
+    "rn", "rdnr", "zeile", "teil", "band", "fall", "aufgabe", "übung", "jahr", "jahre", "jahren",
+    "minute", "minuten", "uhr", "prozent", "euro", "absatz", "abs", "satz", "halbsatz", "hs",
+    "alternative", "alt", "variante", "var", "buchstabe", "lit", "artikel", "art", "paragraf",
+    "paragraph", "paragrafen", "paragraphen", "§", "§§",
+}
+# Laws cited by article, not by paragraph.
+_ARTICLE_LAWS = {"GG", "AEUV", "EUV", "EMRK", "DSGVO", "EGBGB"}
+
+
+def _bare_citation(text: str, pos: int):
+    """A citation without "Paragraf" starting at `pos`, or (None, pos)."""
+    prev = _PREV_WORD.search(text[max(0, pos - 40):pos])
+    if prev and prev.group(1).lower().rstrip(".:,") in _NOT_AFTER:
+        return None, pos
+    citation, end, law = _citation(text, pos, "§")
+    if citation is None or (law is None and " Abs. " not in citation):
+        return None, pos
+    if law is not None and text[end:end + 1] == "-":  # "2023 BGB-Reform"
+        return None, pos
+    if law in _ARTICLE_LAWS:
+        citation = "Art. " + citation.split(" ", 1)[1]
+    return citation, end
+
+
 def format_legal(text: str) -> str:
     """German legal citation style for recognized speech."""
     text = _CASE.sub(lambda m: _LAWS[m.group(1)], text)
     text = re.sub(r"§(?=\d)", "§ ", text)
+    starts = [(m.start(), 0, m) for m in _HEAD.finditer(text)]
+    starts += [(m.start(), 1, m) for m in _BARE.finditer(text)]
     out, pos = [], 0
-    for m in _HEAD.finditer(text):
-        if m.start() < pos:
+    for start, bare, m in sorted(starts, key=lambda x: (x[0], x[1])):
+        if start < pos:
             continue
-        citation, end = _citation(text, m.end(), m.group(1))
+        if bare:
+            citation, end = _bare_citation(text, start)
+        else:
+            citation, end, _law_found = _citation(text, m.end(), m.group(1))
         if citation is None:
             continue
-        out.append(text[pos:m.start()])
+        out.append(text[pos:start])
         out.append(citation)
         pos = end
         ivm = _IVM.match(text, pos)

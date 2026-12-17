@@ -127,6 +127,39 @@ def _get(seg, key):
     return seg[key] if isinstance(seg, dict) else getattr(seg, key)
 
 
+def _word_key(word: str) -> str:
+    return word.lower().strip(".,!?;:…\"'„“”‚‘’()-")
+
+
+def collapse_repeats(text: str, max_n: int = 8) -> str:
+    """Remove repetition loops inside a segment.
+
+    Whisper sometimes gets stuck and repeats the same few words over and over
+    ("und dann und dann und dann ..."). A group of 2-8 words repeated 3 times
+    or more in a row (a single word: 4 times) is kept only once.
+    """
+    words = text.split()
+    keys = [_word_key(w) for w in words]
+    out, i = [], 0
+    while i < len(words):
+        best_n, best_k = 0, 1
+        for n in range(1, max_n + 1):
+            if i + 2 * n > len(words):
+                break
+            k = 1
+            while i + (k + 1) * n <= len(words) and keys[i + k * n:i + (k + 1) * n] == keys[i:i + n]:
+                k += 1
+            if k >= (4 if n == 1 else 3) and k * n > best_k * best_n:
+                best_n, best_k = n, k
+        if best_n:
+            out.extend(words[i:i + best_n])
+            i += best_n * best_k
+        else:
+            out.append(words[i])
+            i += 1
+    return " ".join(out)
+
+
 def clean_segments(
     raw_segments,
     offset: float = 0.0,
@@ -151,6 +184,11 @@ def clean_segments(
         if len(words) >= 8 and len({w.lower().strip(".,!?") for w in words}) <= 2:
             continue
         if regions is not None and not _overlaps(start, end, regions):
+            continue
+        text = collapse_repeats(text)
+        # The same sentence again and again (a loop across segments): keep it twice at most.
+        key = " ".join(_word_key(w) for w in text.split())
+        if len(out) >= 2 and all(" ".join(_word_key(w) for w in s.text.split()) == key for s in out[-2:]):
             continue
         out.append(Segment(start=start + offset, end=end + offset, text=text))
     return out

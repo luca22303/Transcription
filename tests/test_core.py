@@ -120,6 +120,17 @@ def test_clean_segments_drops_hallucinations():
     assert out[0].start == 100.0
 
 
+def test_repetition_loops_are_collapsed():
+    from lecture_transcriber.transcriber import collapse_repeats
+
+    assert collapse_repeats("Und dann und dann und dann und dann kommt der Schluss.") == "Und dann kommt der Schluss."
+    assert collapse_repeats("Die Klausur die Klausur die Klausur die Klausur") == "Die Klausur"
+    assert collapse_repeats("Das ist sehr sehr wichtig.") == "Das ist sehr sehr wichtig."
+    assert collapse_repeats("§ 823 Abs. 1 und § 823 Abs. 2") == "§ 823 Abs. 1 und § 823 Abs. 2"
+    same = [raw(" Das ist so.", start=i, end=i + 1) for i in range(5)]
+    assert [s.text for s in clean_segments(same)] == ["Das ist so.", "Das ist so."]
+
+
 def test_clean_segments_accepts_dicts():
     seg = {"start": 1.0, "end": 2.0, "text": " Hallo", "no_speech_prob": 0.0, "avg_logprob": -0.2}
     assert clean_segments([seg])[0].text == "Hallo"
@@ -401,6 +412,18 @@ def test_edit_while_recording_keeps_new_paragraphs(tmp_path):
     ("Artikel 6 Absatz 1 Buchstabe a DSGVO", "Art. 6 Abs. 1 lit. a DSGVO"),
     ("Dieser Paragraf ist wichtig.", "Dieser Paragraf ist wichtig."),
     ("Satz 2 der Theorie", "Satz 2 der Theorie"),
+    # Whisper often drops the spoken "Paragraf" and writes only the number.
+    ("nach 823 Absatz 1 haftet", "nach § 823 Abs. 1 haftet"),
+    ("gemäß 433 Abs. 2 muss", "gemäß § 433 Abs. 2 muss"),
+    ("der Anspruch aus 433 BGB", "der Anspruch aus § 433 BGB"),
+    ("823 Absatz 1 in Verbindung mit 826 BGB", "§ 823 Abs. 1 i.V.m. § 826 BGB"),
+    ("2 Absatz 1 Grundgesetz", "Art. 2 Abs. 1 GG"),
+    ("812 Absatz 1 Satz 1 erste Alternative", "§ 812 Abs. 1 S. 1 Alt. 1"),
+    ("Seite 12 Absatz 3", "Seite 12 Absatz 3"),
+    ("Kapitel 3 Absatz 2", "Kapitel 3 Absatz 2"),
+    ("Im Jahr 2023 BGB-Reform", "Im Jahr 2023 BGB-Reform"),
+    ("es gibt 3 Fälle", "es gibt 3 Fälle"),
+    ("2,5 Abs. 3", "2,5 Abs. 3"),
 ])
 def test_legal_citations(spoken, written):
     from lecture_transcriber.textfix import format_legal
