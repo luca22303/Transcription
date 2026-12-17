@@ -58,15 +58,6 @@ def render(size: int = 1024) -> np.ndarray:
         white = np.maximum(white, a)
     img[..., :3] = img[..., :3] * (1 - white[..., None]) + white[..., None]
 
-    # Red "recording" dot.
-    d = np.sqrt((x - s * 0.765) ** 2 + (y - s * 0.235) ** 2) - s * 0.05
-    dot = np.clip(0.5 - d, 0, 1)
-    ring = np.clip(0.5 - (np.sqrt((x - s * 0.765) ** 2 + (y - s * 0.235) ** 2) - s * 0.068), 0, 1)
-    img[..., :3] = img[..., :3] * (1 - ring[..., None]) + ring[..., None]  # white ring
-    red = np.array([1.0, 0.27, 0.23])
-    img[..., :3] = img[..., :3] * (1 - dot[..., None]) + red * dot[..., None]
-    img[..., 3] = np.maximum(img[..., 3], ring)
-
     return (np.clip(img, 0, 1) * 255).round().astype(np.uint8)
 
 
