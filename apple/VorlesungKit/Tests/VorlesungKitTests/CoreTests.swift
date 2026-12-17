@@ -371,4 +371,17 @@ final class EngineTests: XCTestCase {
         _ = try engine.deleteSession(id)
         XCTAssertEqual(engine.listSessions().count, 0)
     }
+
+    func testFailedModelLoadCanBeRetried() throws {
+        let engine = try Engine(outputDir: tempDir(), audio: WavOnlyAudioBackend())
+        engine.loadModelAsync { _ in throw VorlesungError.conflict("offline") }
+        for _ in 0..<100 where !engine.modelFailed { Thread.sleep(forTimeInterval: 0.02) }
+        XCTAssertTrue(engine.modelFailed)
+        XCTAssertEqual(Value.string(engine.stateValue("model_error")), "offline")
+        engine.loadModelAsync { _ in Fake() }
+        for _ in 0..<100 where Value.string(engine.stateValue("model")) != "ready" { Thread.sleep(forTimeInterval: 0.02) }
+        XCTAssertEqual(Value.string(engine.stateValue("model")), "ready")
+        XCTAssertFalse(engine.modelFailed)
+        XCTAssertEqual(engine.modelDescription, "fake")
+    }
 }

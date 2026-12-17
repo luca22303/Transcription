@@ -123,14 +123,20 @@ public final class Engine {
     /// Loads the speech model in the background. `factory` may report progress
     /// ("Lade Sprachmodell… 40 %") through its argument.
     public func loadModelAsync(_ factory: @escaping (_ status: @escaping (String) -> Void) throws -> SpeechRecognizer) {
+        lock.lock()
+        let retry = modelError != nil
+        if retry { modelError = nil; modelReady.clear() }
+        lock.unlock()
+        if retry { update(["model": "loading", "model_desc": "", "model_error": ""]) }
         spawn("model-loader") { [self] in
             do {
                 let recognizer = try factory { [weak self] text in self?.update(["model_desc": text]) }
                 lock.lock(); transcriber = Transcriber(recognizer); lock.unlock()
                 update(["model": "ready", "model_desc": recognizer.description, "model_error": ""])
             } catch {
-                modelError = error.localizedDescription
-                update(["model": "error", "model_error": modelError!])
+                let message = error.localizedDescription
+                lock.lock(); modelError = message; lock.unlock()
+                update(["model": "error", "model_error": message])
             }
             modelReady.set()
         }
@@ -143,6 +149,12 @@ public final class Engine {
             throw VorlesungError.conflict(modelError ?? "Modell konnte nicht geladen werden")
         }
         return transcriber
+    }
+
+    /// True if loading the model failed (e.g. no internet for the first download).
+    public var modelFailed: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return modelError != nil
     }
 
     public var modelDescription: String {

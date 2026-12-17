@@ -1,0 +1,416 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		124C7BD5D1B3EBE2973B9F92 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = C31D821A272CC9DD7C8CA92B /* PrivacyInfo.xcprivacy */; };
+		182330095E1E455D8A89C139 /* WhisperKit in Frameworks */ = {isa = PBXBuildFile; productRef = 6E5703FDDCC57444BE50561A /* WhisperKit */; };
+		3447270F7C23BAA0972A8EAD /* VorlesungApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31F78DB250F0454B7FF109D3 /* VorlesungApp.swift */; };
+		38D402E3502FEFA28AE7D31A /* AppleSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93879DDB32A2AC2413D103FB /* AppleSystem.swift */; };
+		555A6A2A050B37A0B393CF41 /* AppleAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BEF8D2BA863C6474AF26563 /* AppleAudio.swift */; };
+		8F49088F20196570A010CAA8 /* WebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4A73E32FA7E3CF08BC44AB8 /* WebView.swift */; };
+		AC250794678BC52E311CE2D9 /* ui.html in Resources */ = {isa = PBXBuildFile; fileRef = 228FE60575DFD0F7E980DB5C /* ui.html */; };
+		B7C6A0076A48A67DEEBA39B8 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 79C8C8E9E96E451D87949B0F /* Assets.xcassets */; };
+		BA970585D26A8C27226D302E /* VorlesungKit in Frameworks */ = {isa = PBXBuildFile; productRef = 39EE619225431C6F48DE4E0F /* VorlesungKit */; };
+		D57E177EF7D8E935B6D40C1D /* WhisperRecognizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95DB96DF26D04F773C785B76 /* WhisperRecognizer.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		228FE60575DFD0F7E980DB5C /* ui.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; name = ui.html; path = ../../lecture_transcriber/ui.html; sourceTree = "<group>"; };
+		31F78DB250F0454B7FF109D3 /* VorlesungApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VorlesungApp.swift; sourceTree = "<group>"; };
+		79C8C8E9E96E451D87949B0F /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		7BEF8D2BA863C6474AF26563 /* AppleAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleAudio.swift; sourceTree = "<group>"; };
+		93879DDB32A2AC2413D103FB /* AppleSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleSystem.swift; sourceTree = "<group>"; };
+		95DB96DF26D04F773C785B76 /* WhisperRecognizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhisperRecognizer.swift; sourceTree = "<group>"; };
+		9C6DD8CDD83D8BD9E8A2C37C /* Vorlesung.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Vorlesung.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A4A73E32FA7E3CF08BC44AB8 /* WebView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebView.swift; sourceTree = "<group>"; };
+		C31D821A272CC9DD7C8CA92B /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		E4EFDEA2124C30EC94B78F31 /* VorlesungKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = VorlesungKit; path = VorlesungKit; sourceTree = SOURCE_ROOT; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		1014156DE95D2E765D0861DA /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BA970585D26A8C27226D302E /* VorlesungKit in Frameworks */,
+				182330095E1E455D8A89C139 /* WhisperKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		4B4BE3031B5593B677EED6A8 = {
+			isa = PBXGroup;
+			children = (
+				70F5CE6165E00D04CD62E500 /* Packages */,
+				DEF8758C5B3A53E41EF93ACF /* Vorlesung */,
+				CDFB86ED4388B275023DAFAC /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		70F5CE6165E00D04CD62E500 /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				E4EFDEA2124C30EC94B78F31 /* VorlesungKit */,
+			);
+			name = Packages;
+			sourceTree = "<group>";
+		};
+		CDFB86ED4388B275023DAFAC /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				9C6DD8CDD83D8BD9E8A2C37C /* Vorlesung.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		DEF8758C5B3A53E41EF93ACF /* Vorlesung */ = {
+			isa = PBXGroup;
+			children = (
+				7BEF8D2BA863C6474AF26563 /* AppleAudio.swift */,
+				93879DDB32A2AC2413D103FB /* AppleSystem.swift */,
+				79C8C8E9E96E451D87949B0F /* Assets.xcassets */,
+				C31D821A272CC9DD7C8CA92B /* PrivacyInfo.xcprivacy */,
+				228FE60575DFD0F7E980DB5C /* ui.html */,
+				31F78DB250F0454B7FF109D3 /* VorlesungApp.swift */,
+				A4A73E32FA7E3CF08BC44AB8 /* WebView.swift */,
+				95DB96DF26D04F773C785B76 /* WhisperRecognizer.swift */,
+			);
+			path = Vorlesung;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		2E0BB279568330A4190D8128 /* Vorlesung */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 83EC7C4954D783B9896722CE /* Build configuration list for PBXNativeTarget "Vorlesung" */;
+			buildPhases = (
+				035BE897A2C5B85F9C83876A /* Sources */,
+				C91780A2B7CCD5CF1945D3AB /* Resources */,
+				1014156DE95D2E765D0861DA /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Vorlesung;
+			packageProductDependencies = (
+				39EE619225431C6F48DE4E0F /* VorlesungKit */,
+				6E5703FDDCC57444BE50561A /* WhisperKit */,
+			);
+			productName = Vorlesung;
+			productReference = 9C6DD8CDD83D8BD9E8A2C37C /* Vorlesung.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		DF587F7154417F102603CB22 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					2E0BB279568330A4190D8128 = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 2FAEF4B0C8435D2C42315A53 /* Build configuration list for PBXProject "Vorlesung" */;
+			developmentRegion = de;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				de,
+			);
+			mainGroup = 4B4BE3031B5593B677EED6A8;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				4AF05614C6AF73D6096C7A11 /* XCRemoteSwiftPackageReference "argmax-oss-swift" */,
+				15C367AE7DD1C9032EA078A3 /* XCLocalSwiftPackageReference "VorlesungKit" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = CDFB86ED4388B275023DAFAC /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				2E0BB279568330A4190D8128 /* Vorlesung */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		C91780A2B7CCD5CF1945D3AB /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B7C6A0076A48A67DEEBA39B8 /* Assets.xcassets in Resources */,
+				124C7BD5D1B3EBE2973B9F92 /* PrivacyInfo.xcprivacy in Resources */,
+				AC250794678BC52E311CE2D9 /* ui.html in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		035BE897A2C5B85F9C83876A /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				555A6A2A050B37A0B393CF41 /* AppleAudio.swift in Sources */,
+				38D402E3502FEFA28AE7D31A /* AppleSystem.swift in Sources */,
+				3447270F7C23BAA0972A8EAD /* VorlesungApp.swift in Sources */,
+				8F49088F20196570A010CAA8 /* WebView.swift in Sources */,
+				D57E177EF7D8E935B6D40C1D /* WhisperRecognizer.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		51881F544509D29BA5605057 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = auto;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		81962B91A732EAA6CFB3B15D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				"ARCHS[sdk=macosx*]" = arm64;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "Vorlesung/Vorlesung-macOS.entitlements";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Vorlesung/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = de.vorlesung.app;
+				PRODUCT_NAME = Vorlesung;
+				SDKROOT = auto;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				TARGETED_DEVICE_FAMILY = 2;
+			};
+			name = Release;
+		};
+		E38234CA269566424F4DC9F0 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = "";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = auto;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		FF9696E060150C6D2E82A655 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				"ARCHS[sdk=macosx*]" = arm64;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "Vorlesung/Vorlesung-macOS.entitlements";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Vorlesung/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = de.vorlesung.app;
+				PRODUCT_NAME = Vorlesung;
+				SDKROOT = auto;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				TARGETED_DEVICE_FAMILY = 2;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		2FAEF4B0C8435D2C42315A53 /* Build configuration list for PBXProject "Vorlesung" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				51881F544509D29BA5605057 /* Debug */,
+				E38234CA269566424F4DC9F0 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		83EC7C4954D783B9896722CE /* Build configuration list for PBXNativeTarget "Vorlesung" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				FF9696E060150C6D2E82A655 /* Debug */,
+				81962B91A732EAA6CFB3B15D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		15C367AE7DD1C9032EA078A3 /* XCLocalSwiftPackageReference "VorlesungKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = VorlesungKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		4AF05614C6AF73D6096C7A11 /* XCRemoteSwiftPackageReference "argmax-oss-swift" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/argmaxinc/argmax-oss-swift";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 1.1.1;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		39EE619225431C6F48DE4E0F /* VorlesungKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = VorlesungKit;
+		};
+		6E5703FDDCC57444BE50561A /* WhisperKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 4AF05614C6AF73D6096C7A11 /* XCRemoteSwiftPackageReference "argmax-oss-swift" */;
+			productName = WhisperKit;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = DF587F7154417F102603CB22 /* Project object */;
+}

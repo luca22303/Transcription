@@ -290,6 +290,10 @@
     .edit-hint { margin-left: 0; }
     .p .del { opacity: 1; right: -18px; }
   }
+  /* Touch screens (iPad): controls that otherwise appear on hover stay visible. */
+  @media (hover: none) {
+    .item .more, .p .del { opacity: 1; }
+  }
 </style>
 </head>
 <body>
@@ -319,7 +323,7 @@
   <section id="setup">
     <div class="setup-inner">
       <h1>Neue Aufnahme</h1>
-      <p class="sub">Transkribiert live und ohne Zeitlimit, alles bleibt auf deinem Mac.</p>
+      <p class="sub">Transkribiert live und ohne Zeitlimit, alles bleibt auf deinem <span class="device-name">Mac</span>.</p>
 
       <label for="title">Vorlesung</label>
       <input type="text" id="title" list="titles" placeholder="z.B. Analysis I" autocomplete="off">
@@ -631,7 +635,7 @@ function renderModel() {
   const m = $('model'); m.className = 'model ' + (state.model || 'loading');
   $('modelText').textContent = state.model === 'ready' ? state.model_desc
     : state.model === 'error' ? 'Fehler: ' + state.model_error
-    : 'Lade Spracherkennung… (beim 1. Start ~1,6 GB Download)';
+    : (state.model_desc || 'Lade Spracherkennung… (beim 1. Start ~1,6 GB Download)');
   $('modelText').title = $('modelText').textContent;
 }
 
@@ -1264,11 +1268,20 @@ function renderCorrections() {
 }
 $('corrToggle').onclick = () => { $('corrList').classList.toggle('hidden'); renderCorrections(); };
 
+// ---------- platform wording (Mac app, iPad app) ----------
+function applyPlatform(p) {
+  if (p !== 'ipad') return;
+  document.querySelectorAll('.device-name').forEach(x => x.textContent = 'iPad');
+  $('revealBtn').title = 'In Dateien zeigen'; $('revealBtn').setAttribute('aria-label', 'In Dateien zeigen');
+  $('deviceHint').textContent = 'Im Hörsaal: eingebautes Mikrofon oder ein angeschlossenes Mikrofon.';
+}
+
 // ---------- live events ----------
 function connect() {
   const es = new EventSource('/events');
   es.addEventListener('init', e => {
     const d = JSON.parse(e.data); state = d.state; live = d.paragraphs; nativeSave = !!d.native_save;
+    applyPlatform(d.platform);
     renderModel(); refreshSessions();
     if (busy()) showLive(); else if (view === 'live') showLive(); else renderBar();
   });
