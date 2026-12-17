@@ -7,3 +7,10 @@ build/
 dist/
 transkripte/
 .pytest_cache/
+
+# Swift
+.build/
+.swiftpm/
+xcuserdata/
+DerivedData/
+*.xcuserstate
