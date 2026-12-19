@@ -384,4 +384,54 @@ final class EngineTests: XCTestCase {
         XCTAssertFalse(engine.modelFailed)
         XCTAssertEqual(engine.modelDescription, "fake")
     }
+
+    /// Fake model that copies its context, like Whisper did in a real lecture:
+    /// the intro became "Vielen Dank." and then every chunk for 25 minutes.
+    final class PromptCopier: SpeechRecognizer {
+        var description: String { "copier" }
+        var prompts: [String?] = []
+        func transcribe(_ audio: [Float], prompt: String?, eco: Bool) throws -> [RawSegment] {
+            prompts.append(prompt)
+            let n = Int(audio[0])
+            let seconds = Double(audio.count) / Double(sampleRate)
+            let text = (prompt ?? "").contains("Vielen Dank") || n == 0 ? "Vielen Dank."
+                : "Heute geht es um die Bewertung von Investitionen mit einem einheitlichen Kalkulationszins Teil \(n)."
+            return [RawSegment(start: 0, end: seconds, text: " " + text, noSpeechProb: 0.1, avgLogprob: -0.3)]
+        }
+        func wordTimes(_ audio: [Float]) throws -> [WordTime] { [] }
+        func speechRegions(_ audio: [Float]) -> [(Double, Double)]? { [(0, Double(audio.count) / Double(sampleRate))] }
+    }
+
+    func testContextLoopIsBroken() throws {
+        let tr = Transcriber(PromptCopier())
+        var texts: [String] = []
+        for n in 0..<6 {
+            let audio = [Float](repeating: Float(n), count: 20 * sampleRate)
+            texts += try tr.transcribeChunk(audio, offset: Double(n) * 20).map(\.text)
+        }
+        XCTAssertLessThanOrEqual(texts.filter { $0 == "Vielen Dank." }.count, 1)
+        XCTAssertEqual(texts.filter { $0.hasPrefix("Heute geht es") }.count, 5)
+        XCTAssertEqual(tr.poorStreak, 0)
+    }
+
+    func testPoorRecognitionWarning() throws {
+        final class Thanks: SpeechRecognizer {
+            var description: String { "thanks" }
+            func transcribe(_ audio: [Float], prompt: String?, eco: Bool) throws -> [RawSegment] {
+                [RawSegment(start: 0, end: 20, text: " Vielen Dank.")]
+            }
+            func wordTimes(_ audio: [Float]) throws -> [WordTime] { [] }
+            func speechRegions(_ audio: [Float]) -> [(Double, Double)]? { [(0, 20)] }
+        }
+        let engine = try Engine(outputDir: tempDir(), audio: WavOnlyAudioBackend())
+        let tr = Transcriber(Thanks())
+        var out: [Segment] = []
+        for n in 0..<3 {
+            out += try tr.transcribeChunk([Float](repeating: 0, count: 20 * sampleRate), offset: Double(n) * 20)
+            if n < 2 { engine.checkRecognition(tr); XCTAssertEqual(Value.string(engine.stateValue("warning")), "") }
+        }
+        XCTAssertEqual(out.map(\.text), ["Vielen Dank."])
+        engine.checkRecognition(tr)
+        XCTAssertEqual(Value.string(engine.stateValue("warning")), Engine.poorRecognitionWarning)
+    }
 }

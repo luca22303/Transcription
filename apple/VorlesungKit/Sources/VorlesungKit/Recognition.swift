@@ -153,11 +153,37 @@ public func cleanSegments(_ raw: [RawSegment], offset: Double = 0, regions: [(Do
     return out
 }
 
+private func wordCount(_ segments: [Segment]) -> Int {
+    segments.reduce(0) { $0 + $1.text.split(whereSeparator: { $0.isWhitespace }).count }
+}
+
+private func normalized(_ text: String) -> String {
+    text.split(whereSeparator: { $0.isWhitespace }).map(wordKey).filter { !$0.isEmpty }.joined(separator: " ")
+}
+
+/// Normal speech has 2-3 words per second. Far fewer words for a long stretch
+/// of speech means Whisper did not really transcribe it: it repeated the
+/// context ("Vielen Dank."), hallucinated a stock phrase, or the audio is unusable.
+public func looksWrong(_ segments: [Segment], speech: Double, prompt: String? = nil) -> Bool {
+    let words = wordCount(segments)
+    if speech >= 5 && Double(words) < 0.3 * speech { return true }
+    // Only text that was already in the prompt: Whisper copied the context.
+    if let prompt, !segments.isEmpty, speech >= 3, Double(words) < speech {
+        let text = normalized(segments.map(\.text).joined(separator: " "))
+        if !text.isEmpty && normalized(prompt).contains(text) { return true }
+    }
+    return false
+}
+
 /// Keeps the lecture's context between chunks (port of the Python Transcriber).
 public final class Transcriber {
     public let recognizer: SpeechRecognizer
     private var topicPrompt = ""
     private var context = ""
+    private var lastKey = ""
+    /// Chunks in a row with (almost) no recognizable text although speech was
+    /// detected. The engine warns the user when it grows.
+    public private(set) var poorStreak = 0
     private let lock = NSLock()
 
     public init(_ recognizer: SpeechRecognizer) { self.recognizer = recognizer }
@@ -169,6 +195,8 @@ public final class Transcriber {
         lock.lock(); defer { lock.unlock() }
         topicPrompt = prompt.trimmed
         context = ""
+        lastKey = ""
+        poorStreak = 0
     }
 
     private func prompt() -> String? {
@@ -180,15 +208,35 @@ public final class Transcriber {
     public func transcribeChunk(_ audio: [Float], offset: Double, eco: Bool = false) throws -> [Segment] {
         let regions = recognizer.speechRegions(audio) ?? energySpeechRegions(audio)
         if regions.isEmpty { return [] }
+        let speech = regions.reduce(0) { $0 + ($1.1 - $1.0) }
         lock.lock(); let p = prompt(); lock.unlock()
-        let result = cleanSegments(try recognizer.transcribe(audio, prompt: p, eco: eco), offset: offset, regions: regions)
+        var result = cleanSegments(try recognizer.transcribe(audio, prompt: p, eco: eco), offset: offset, regions: regions)
+        var resetContext = false
+        if let p, looksWrong(result, speech: speech, prompt: p) {
+            // The context can drag Whisper into a loop: once "Vielen Dank." is
+            // in it, every following chunk becomes "Vielen Dank." as well.
+            // Try again without context and start the context afresh.
+            let retry = cleanSegments(try recognizer.transcribe(audio, prompt: nil, eco: eco), offset: offset, regions: regions)
+            if wordCount(retry) >= wordCount(result) { result = retry }
+            resetContext = true
+        }
+        var poor = looksWrong(result, speech: speech)
+        let key = normalized(result.map(\.text).joined(separator: " "))
+        lock.lock(); defer { lock.unlock() }
+        if resetContext { context = "" }
+        // The same short sentence as in the previous chunk: a loop, drop it.
+        if !result.isEmpty && key == lastKey && key.split(separator: " ").count <= 6 {
+            result = []
+            poor = true
+        }
+        if !key.isEmpty { lastKey = key }
+        poorStreak = poor ? poorStreak + 1 : 0
         // Keep the tail of what was said as context for the next chunk
-        // (continuity, spelling of names and technical terms).
-        if !result.isEmpty {
-            lock.lock()
+        // (continuity, spelling of names and technical terms). Unreliable
+        // text must not steer the next chunks.
+        if !poor && !result.isEmpty {
             let text = result.map(\.text).joined(separator: " ")
             context = String((context + " " + text).trimmed.suffix(300))
-            lock.unlock()
         }
         return result
     }

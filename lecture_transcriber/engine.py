@@ -339,6 +339,19 @@ class Engine:
         if t is not None:
             t.join(timeout)
 
+    POOR_WARNING = ("Die Spracherkennung versteht seit über einer Minute kaum etwas, obwohl "
+                    "gesprochen wird. Kommt der Ton richtig an? Pegelanzeige und Audioquelle prüfen.")
+
+    def _check_recognition(self, tr):
+        """Warn early if speech is detected but hardly any text comes out
+        (instead of the user noticing only at the end of the lecture)."""
+        streak = getattr(tr, "poor_streak", 0)
+        warning = self.state.get("warning", "")
+        if streak >= 3 and not warning.startswith("Kein Ton"):
+            self._update(warning=self.POOR_WARNING)
+        elif streak == 0 and warning == self.POOR_WARNING:
+            self._update(warning="")
+
     def _live_job(self, session: Path, title: str, prompt: str, src, save_audio: bool,
                   eco: bool = False):
         writer = TranscriptWriter(session, title)
@@ -375,6 +388,7 @@ class Engine:
                 stats["compute"] += time.monotonic() - t
                 stats["audio"] += len(chunk.audio) / SAMPLE_RATE
                 self._publish(writer, segments)
+                self._check_recognition(tr)
 
         worker_thread = threading.Thread(target=worker, daemon=True, name="transcribe")
         worker_thread.start()

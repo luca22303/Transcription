@@ -194,6 +194,34 @@ def clean_segments(
     return out
 
 
+def _norm(text: str) -> str:
+    return " ".join(k for k in (_word_key(w) for w in text.split()) if k)
+
+
+def _word_count(segments: Sequence[Segment]) -> int:
+    return sum(len(s.text.split()) for s in segments)
+
+
+# Normal speech has 2-3 words per second. Far fewer words than that for a long
+# stretch of speech means Whisper did not really transcribe it: it repeated the
+# context ("Vielen Dank."), hallucinated a stock phrase, or the audio is unusable.
+MIN_WORDS_PER_SECOND = 0.3
+MIN_SPEECH_FOR_CHECK = 5.0  # seconds
+
+
+def looks_wrong(segments: Sequence[Segment], speech: float, prompt: Optional[str] = None) -> bool:
+    """True if the result can't be what was said in `speech` seconds of speech."""
+    words = _word_count(segments)
+    if speech >= MIN_SPEECH_FOR_CHECK and words < MIN_WORDS_PER_SECOND * speech:
+        return True
+    # Only text that was already in the prompt: Whisper copied the context.
+    if prompt and segments and speech >= 3.0 and words < speech:
+        text = _norm(" ".join(s.text for s in segments))
+        if text and text in _norm(prompt):
+            return True
+    return False
+
+
 # ---------------------------------------------------------------------------
 class Transcriber:
     def __init__(
@@ -212,6 +240,10 @@ class Transcriber:
         self.beam_size = beam_size
         self.topic_prompt = topic_prompt.strip()
         self._context = ""
+        self._last_key = ""
+        # Number of chunks in a row with (almost) no recognizable text although
+        # speech was detected. The engine warns the user when it grows.
+        self.poor_streak = 0
 
         if self.backend == "mlx":
             from concurrent.futures import ThreadPoolExecutor
@@ -241,6 +273,8 @@ class Transcriber:
         """Start a new lecture: forget the previous context."""
         self.topic_prompt = (topic_prompt or "").strip()
         self._context = ""
+        self._last_key = ""
+        self.poor_streak = 0
 
     def _prompt(self) -> Optional[str]:
         prompt = " ".join(p for p in (self.topic_prompt, self._context) if p).strip()
@@ -336,6 +370,24 @@ class Transcriber:
         regions = speech_regions(audio)
         if not regions:
             return []
-        result = clean_segments(self._run(audio, self._prompt(), eco), offset, regions)
-        self._remember(result)
+        speech = sum(b - a for a, b in regions)
+        prompt = self._prompt()
+        result = clean_segments(self._run(audio, prompt, eco), offset, regions)
+        if prompt and looks_wrong(result, speech, prompt):
+            # The context can drag Whisper into a loop: once "Vielen Dank." is
+            # in it, every following chunk becomes "Vielen Dank." as well.
+            # Try again without context and start the context afresh.
+            retry = clean_segments(self._run(audio, None, eco), offset, regions)
+            if _word_count(retry) >= _word_count(result):
+                result = retry
+            self._context = ""
+        poor = looks_wrong(result, speech)
+        # The same short sentence as in the previous chunk: a loop, drop it.
+        key = _norm(" ".join(seg.text for seg in result))
+        if result and key == self._last_key and len(key.split()) <= 6:
+            result, poor = [], True
+        self._last_key = key or self._last_key
+        self.poor_streak = self.poor_streak + 1 if poor else 0
+        if not poor:  # unreliable text must not steer the next chunks
+            self._remember(result)
         return result

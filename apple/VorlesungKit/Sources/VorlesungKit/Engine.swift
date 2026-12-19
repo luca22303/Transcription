@@ -355,6 +355,7 @@ public final class Engine {
                     statsAudio += Double(chunk.audio.count) / Double(sampleRate)
                     statsLock.unlock()
                     publish(writer, segments)
+                    checkRecognition(tr)
                 } catch {  // keep going, never lose the lecture
                     emit("log", ["text": "Abschnitt übersprungen: \(error.localizedDescription)"])
                 }
@@ -462,6 +463,20 @@ public final class Engine {
         compressor?.kick()
         emit("finished", ["session": session.lastPathComponent, "path": session.path, "duration": duration,
                           "speed": speed, "transcript": writer.mdURL.path])
+    }
+
+    public static let poorRecognitionWarning = "Die Spracherkennung versteht seit über einer Minute kaum etwas, "
+        + "obwohl gesprochen wird. Kommt der Ton richtig an? Pegelanzeige und Audioquelle prüfen."
+
+    /// Warn early if speech is detected but hardly any text comes out (instead
+    /// of the user noticing only at the end of the lecture).
+    func checkRecognition(_ tr: Transcriber) {
+        let warning = stateString("warning")
+        if tr.poorStreak >= 3 && !warning.hasPrefix("Kein Ton") {
+            update(["warning": Self.poorRecognitionWarning])
+        } else if tr.poorStreak == 0 && warning == Self.poorRecognitionWarning {
+            update(["warning": ""])
+        }
     }
 
     /// Shown when the microphone delivers only silence.

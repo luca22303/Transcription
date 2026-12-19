@@ -641,3 +641,78 @@ def test_align_endpoint(tmp_path):
     finally:
         hold.set()
         server.close()
+
+
+def _fake_transcriber(monkeypatch, model):
+    """Transcriber without a real model: `model(chunk_no, prompt)` returns the text."""
+    from lecture_transcriber import transcriber as tmod
+
+    monkeypatch.setattr(tmod, "speech_regions", lambda audio: [(0.0, len(audio) / SAMPLE_RATE)])
+    tr = tmod.Transcriber.__new__(tmod.Transcriber)
+    tr.topic_prompt, tr._context, tr._last_key, tr.poor_streak = "", "", "", 0
+    calls = []
+
+    def run(audio, prompt, eco=False):
+        calls.append(prompt)
+        text = model(int(audio[0]), prompt)
+        return [{"start": 0.0, "end": len(audio) / SAMPLE_RATE, "text": " " + text,
+                 "no_speech_prob": 0.1, "avg_logprob": -0.3}] if text else []
+
+    tr._run = run
+    return tr, calls
+
+
+def test_context_loop_vielen_dank_is_broken(monkeypatch):
+    # The intro is transcribed as "Vielen Dank." and the model then copies
+    # whatever is in its context: before the fix, 25 minutes of "Vielen Dank.".
+    lecture = "Heute geht es um die Bewertung von Investitionen mit einem einheitlichen Kalkulationszins"
+
+    def model(n, prompt):
+        if prompt and "Vielen Dank" in prompt:
+            return "Vielen Dank."
+        return "Vielen Dank." if n == 0 else f"{lecture} Teil {n}."
+
+    tr, _ = _fake_transcriber(monkeypatch, model)
+    texts = []
+    for n in range(6):
+        audio = np.full(20 * SAMPLE_RATE, n, dtype=np.float32)
+        texts += [s.text for s in tr.transcribe_chunk(audio, n * 20.0)]
+    assert sum(t == "Vielen Dank." for t in texts) <= 1
+    assert sum(t.startswith("Heute geht es") for t in texts) == 5
+    assert "Vielen Dank" not in tr._prompt()
+    assert tr.poor_streak == 0
+
+
+def test_poor_recognition_is_counted_and_not_used_as_context(monkeypatch):
+    tr, calls = _fake_transcriber(monkeypatch, lambda n, prompt: "Vielen Dank.")
+    out = []
+    for n in range(4):
+        out += tr.transcribe_chunk(np.full(20 * SAMPLE_RATE, n, dtype=np.float32), n * 20.0)
+    assert [s.text for s in out] == ["Vielen Dank."]  # repeats in later chunks are dropped
+    assert tr.poor_streak == 4
+    assert all(p is None for p in calls)  # never fed back as context
+
+
+def test_normal_speech_keeps_context(monkeypatch):
+    tr, calls = _fake_transcriber(
+        monkeypatch, lambda n, prompt: f"Satz {n}: Der Anspruch aus Paragraf 433 BGB setzt einen wirksamen Kaufvertrag voraus.")
+    for n in range(3):
+        tr.transcribe_chunk(np.full(8 * SAMPLE_RATE, n, dtype=np.float32), n * 8.0)
+    assert calls[0] is None and "Satz 1" in calls[2]
+    assert len(calls) == 3  # no retries
+    assert tr.poor_streak == 0
+
+
+def test_engine_warns_when_recognition_yields_nothing(tmp_path):
+    from lecture_transcriber.engine import Engine
+
+    engine = Engine(str(tmp_path / "v"))
+    tr = SimpleNamespace(poor_streak=2)
+    engine._check_recognition(tr)
+    assert engine.state["warning"] == ""
+    tr.poor_streak = 3
+    engine._check_recognition(tr)
+    assert engine.state["warning"] == Engine.POOR_WARNING
+    tr.poor_streak = 0
+    engine._check_recognition(tr)
+    assert engine.state["warning"] == ""
